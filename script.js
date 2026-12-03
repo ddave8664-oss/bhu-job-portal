@@ -35,6 +35,46 @@ async function createVacancyInDB(vacancyObj) {
   return data;
 }
 
+async function updateVacancyInDB(vacancyId, vacancyObj) {
+  const { data, error } = await supabaseClient
+    .from("vacancies")
+    .update(vacancyObj)
+    .eq("id", vacancyId)
+    .select()
+    .single();
+  if (error) throw error;
+  return data;
+}
+
+async function deleteVacancyFromDB(vacancyId) {
+  const { error } = await supabaseClient
+    .from("vacancies")
+    .delete()
+    .eq("id", vacancyId);
+  if (error) throw error;
+}
+
+async function uploadCvToStorage(file) {
+  if (!file) return { fileName: "", cvUrl: "" };
+  const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+  const filePath = `${Date.now()}_${safeName}`;
+
+  const { error: uploadError } = await supabaseClient.storage
+    .from("cvs")
+    .upload(filePath, file, { upsert: false });
+
+  if (uploadError) {
+    console.warn("CV storage upload warning:", uploadError.message);
+    return { fileName: file.name, cvUrl: "" };
+  }
+
+  const { data } = supabaseClient.storage.from("cvs").getPublicUrl(filePath);
+  return {
+    fileName: file.name,
+    cvUrl: data?.publicUrl || ""
+  };
+}
+
 async function submitApplicationToDB(appObj) {
   const { data, error } = await supabaseClient
     .from("applications")
@@ -65,6 +105,25 @@ async function signInWithRoleDB(email, password) {
     return data;
   }
   return null;
+}
+
+async function signUpApplicantDB(profileObj) {
+  const hashedPassword = await hashPasswordSHA256(profileObj.password);
+  const payload = {
+    full_name: profileObj.fullName,
+    email: profileObj.email.trim().toLowerCase(),
+    phone: profileObj.phone,
+    password: hashedPassword,
+    role: "applicant"
+  };
+
+  const { data, error } = await supabaseClient
+    .from("profiles")
+    .insert([payload])
+    .select()
+    .single();
+  if (error) throw error;
+  return data;
 }
 
 async function updateProfilePasswordDB(profileId, newPassword) {
@@ -336,6 +395,8 @@ function normalizeApplicationRow(row) {
     cgpa: row.cgpa || "",
     portfolio: row.portfolio_url || "",
     fileName: row.file_name || "",
+    cvUrl: row.cv_url || "",
+    reviewNote: row.review_note || "",
     coverLetter: row.cover_letter || "",
     jobTitle: row.job_title,
     refCode: row.ref_code,
@@ -409,6 +470,7 @@ const heroSignupBtn = document.getElementById("hero-signup-btn");
 const userLogoutBtn = document.getElementById("user-logout-btn");
 const adminLogoutBtn = document.getElementById("admin-logout-btn");
 const adminSwitchToPublicBtn = document.getElementById("admin-switch-to-public");
+const refreshDataBtn = document.getElementById("refresh-data-btn");
 
 const openAdminSecurityBtn = document.getElementById("open-admin-security-btn");
 const adminSecurityBannerBtn = document.getElementById("admin-security-banner-btn");
@@ -432,6 +494,8 @@ const adminAppSearch = document.getElementById("admin-app-search");
 const adminAppStatusFilter = document.getElementById("admin-app-status-filter");
 const adminJobSearch = document.getElementById("admin-job-search");
 const adminJobCategoryFilter = document.getElementById("admin-job-category-filter");
+const exportCsvBtn = document.getElementById("export-csv-btn");
+const exportVacanciesCsvBtn = document.getElementById("export-vacancies-csv-btn");
 
 const vacancyGrid = document.getElementById("vacancy-grid");
 const emptyState = document.getElementById("empty-state");
@@ -468,6 +532,7 @@ const detailModal = document.getElementById("detail-modal");
 const detailRef = document.getElementById("detail-ref");
 const detailTitle = document.getElementById("detail-title");
 const detailBody = document.getElementById("detail-body");
+const detailApplyBtn = document.getElementById("detail-apply-btn");
 
 const applyModal = document.getElementById("apply-modal");
 const applyRef = document.getElementById("apply-ref");
@@ -477,6 +542,7 @@ const applicationForm = document.getElementById("application-form");
 const applyReceipt = document.getElementById("apply-receipt");
 const receiptTrackingId = document.getElementById("receipt-tracking-id");
 const receiptSummary = document.getElementById("receipt-summary");
+const printReceiptBtn = document.getElementById("print-receipt-btn");
 
 const postModal = document.getElementById("post-modal");
 const postModalTitle = document.getElementById("post-modal-title");
@@ -491,6 +557,7 @@ const appDetailTitle = document.getElementById("app-detail-title");
 const appDetailBody = document.getElementById("app-detail-body");
 
 const trackModal = document.getElementById("track-modal");
+const openTrackModalBtn = document.getElementById("open-track-modal-btn");
 const trackForm = document.getElementById("track-form");
 const trackIdInput = document.getElementById("track-id-input");
 const trackResultBox = document.getElementById("track-result-box");
@@ -601,6 +668,21 @@ function exportApplicationsToCSV() {
   );
 }
 
+function getAdminFilteredVacancies() {
+  const q = (adminJobSearch ? adminJobSearch.value : "").trim().toLowerCase();
+  const cat = adminJobCategoryFilter ? adminJobCategoryFilter.value : "all";
+  return state.vacancies.filter((job) => {
+    const matchesQ =
+      !q ||
+      job.refCode.toLowerCase().includes(q) ||
+      job.title.toLowerCase().includes(q) ||
+      job.department.toLowerCase().includes(q) ||
+      job.campus.toLowerCase().includes(q);
+    const matchesCat = cat === "all" || job.category === cat;
+    return matchesQ && matchesCat;
+  });
+}
+
 function exportVacanciesToCSV() {
   const rows = getAdminFilteredVacancies();
   if (!rows.length) {
@@ -692,39 +774,47 @@ function updateStats() {
 
 function syncWorkspaceUI() {
   if (isAdminLoggedIn() && !state.previewPublicInAdmin) {
-    roleBadge.textContent = "HR / Admin Role";
-    roleBadge.className = "role-pill role-admin";
-    adminWelcomeMeta.textContent = `Signed in as ${state.session.name} (${state.session.email})`;
-    adminDashboard.classList.remove("hidden");
-    userDashboard.classList.add("hidden");
-    userPortal.classList.add("hidden");
-    userNav.classList.add("hidden");
-    adminNav.classList.remove("hidden");
+    if (roleBadge) {
+      roleBadge.textContent = "HR / Admin Role";
+      roleBadge.className = "role-pill role-admin";
+    }
+    if (adminWelcomeMeta) {
+      adminWelcomeMeta.textContent = `Signed in as ${state.session.name} (${state.session.email})`;
+    }
+    if (adminDashboard) adminDashboard.classList.remove("hidden");
+    if (userDashboard) userDashboard.classList.add("hidden");
+    if (userPortal) userPortal.classList.add("hidden");
+    if (userNav) userNav.classList.add("hidden");
+    if (adminNav) adminNav.classList.remove("hidden");
     renderAdminTables();
     return;
   }
 
-  adminDashboard.classList.add("hidden");
-  userPortal.classList.remove("hidden");
-  userNav.classList.remove("hidden");
-  adminNav.classList.add("hidden");
+  if (adminDashboard) adminDashboard.classList.add("hidden");
+  if (userPortal) userPortal.classList.remove("hidden");
+  if (userNav) userNav.classList.remove("hidden");
+  if (adminNav) adminNav.classList.add("hidden");
 
   if (isApplicantLoggedIn()) {
-    roleBadge.textContent = "Applicant Role";
-    roleBadge.className = "role-pill role-user";
-    guestAuthActions.classList.add("hidden");
-    userSessionActions.classList.remove("hidden");
-    navMyDashboardBtn.classList.remove("hidden");
-    headerUserName.textContent = state.session.name;
-    userDashboard.classList.remove("hidden");
+    if (roleBadge) {
+      roleBadge.textContent = "Applicant Role";
+      roleBadge.className = "role-pill role-user";
+    }
+    if (guestAuthActions) guestAuthActions.classList.add("hidden");
+    if (userSessionActions) userSessionActions.classList.remove("hidden");
+    if (navMyDashboardBtn) navMyDashboardBtn.classList.remove("hidden");
+    if (headerUserName) headerUserName.textContent = state.session.name;
+    if (userDashboard) userDashboard.classList.remove("hidden");
     renderUserDashboard();
   } else {
-    roleBadge.textContent = isAdminLoggedIn() ? "Admin (Preview)" : "Guest";
-    roleBadge.className = isAdminLoggedIn() ? "role-pill role-admin" : "role-pill role-guest";
-    guestAuthActions.classList.remove("hidden");
-    userSessionActions.classList.add("hidden");
-    navMyDashboardBtn.classList.add("hidden");
-    userDashboard.classList.add("hidden");
+    if (roleBadge) {
+      roleBadge.textContent = isAdminLoggedIn() ? "Admin (Preview)" : "Guest";
+      roleBadge.className = isAdminLoggedIn() ? "role-pill role-admin" : "role-pill role-guest";
+    }
+    if (guestAuthActions) guestAuthActions.classList.remove("hidden");
+    if (userSessionActions) userSessionActions.classList.add("hidden");
+    if (navMyDashboardBtn) navMyDashboardBtn.classList.add("hidden");
+    if (userDashboard) userDashboard.classList.add("hidden");
   }
 
   renderVacancies();
@@ -735,13 +825,16 @@ function renderUserDashboard() {
   const emailLower = state.session.email.toLowerCase();
   const mine = state.applications.filter((a) => a.email.toLowerCase() === emailLower);
 
-  userDashName.textContent = state.session.name;
-  userDashMeta.textContent = `${state.session.email}${state.session.phone ? " • " + state.session.phone : ""}`;
+  if (userDashName) userDashName.textContent = state.session.name;
+  if (userDashMeta) {
+    userDashMeta.textContent = `${state.session.email}${state.session.phone ? " • " + state.session.phone : ""}`;
+  }
 
-  userKpiTotal.textContent = mine.length;
-  userKpiReview.textContent = mine.filter((a) => a.status === "Under Review").length;
-  userKpiShortlisted.textContent = mine.filter((a) => a.status === "Shortlisted").length;
+  if (userKpiTotal) userKpiTotal.textContent = mine.length;
+  if (userKpiReview) userKpiReview.textContent = mine.filter((a) => a.status === "Under Review").length;
+  if (userKpiShortlisted) userKpiShortlisted.textContent = mine.filter((a) => a.status === "Shortlisted").length;
 
+  if (!userAppsTbody) return;
   if (mine.length === 0) {
     userAppsTbody.innerHTML = `
       <tr>
@@ -756,6 +849,9 @@ function renderUserDashboard() {
   userAppsTbody.innerHTML = mine
     .map((app) => {
       const badgeClass = getAppStatusClass(app.status);
+      const noteHtml = app.reviewNote
+        ? `<div style="margin-top:0.25rem; font-size:0.8rem; color:var(--ink-muted);">Note: ${escapeHtml(app.reviewNote)}</div>`
+        : "";
       return `
         <tr>
           <td><strong>${escapeHtml(app.trackingId)}</strong></td>
@@ -765,7 +861,10 @@ function renderUserDashboard() {
           </td>
           <td>${escapeHtml(app.campus || "Bule Hora University")}</td>
           <td>${escapeHtml(app.submittedAt)}</td>
-          <td><span class="status-badge ${badgeClass}">${escapeHtml(app.status)}</span></td>
+          <td>
+            <span class="status-badge ${badgeClass}">${escapeHtml(app.status)}</span>
+            ${noteHtml}
+          </td>
           <td>
             <button type="button" class="btn btn-danger-outline btn-sm" onclick="withdrawApplication('${escapeHtml(app.trackingId)}')">
               Withdraw
@@ -793,10 +892,10 @@ async function withdrawApplication(trackingId) {
 }
 
 function getFilteredVacancies() {
-  const q = searchInput.value.trim().toLowerCase();
-  const cat = categoryFilter.value;
-  const camp = campusFilter.value;
-  const stat = statusFilter.value;
+  const q = (searchInput ? searchInput.value : "").trim().toLowerCase();
+  const cat = categoryFilter ? categoryFilter.value : "all";
+  const camp = campusFilter ? campusFilter.value : "all";
+  const stat = statusFilter ? statusFilter.value : "all";
   const onlySaved = savedOnlyFilter && savedOnlyFilter.checked;
 
   return state.vacancies.filter((job) => {
@@ -820,8 +919,11 @@ function renderVacancies() {
   const filtered = getFilteredVacancies();
   updateStats();
 
-  resultsCount.textContent = `Showing ${filtered.length} ${filtered.length === 1 ? "vacancy" : "vacancies"}`;
+  if (resultsCount) {
+    resultsCount.textContent = `Showing ${filtered.length} ${filtered.length === 1 ? "vacancy" : "vacancies"}`;
+  }
 
+  if (!vacancyGrid || !emptyState) return;
   if (filtered.length === 0) {
     vacancyGrid.innerHTML = "";
     emptyState.classList.remove("hidden");
@@ -855,13 +957,13 @@ function renderVacancies() {
           </div>
 
           <div class="job-actions">
-            <button type="button" class="btn btn-outline btn-sm" onclick="openJobDetail('${escapeHtml(job.id)}')">
-              Details
-            </button>
-            <button type="button" class="btn btn-outline btn-sm" onclick="toggleSaveJob('${escapeHtml(job.id)}')">
+            <button type="button" class="btn btn-outline btn-sm" onclick="toggleSaveJob('${escapeHtml(String(job.id))}')">
               ${isSaved ? "Saved" : "Save"}
             </button>
-            <button type="button" class="btn btn-primary btn-sm" ${isClosed ? "disabled" : ""} onclick="openApplyModal('${escapeHtml(job.id)}')">
+            <button type="button" class="btn btn-outline btn-sm" onclick="openJobDetail('${escapeHtml(String(job.id))}')">
+              Details
+            </button>
+            <button type="button" class="btn btn-primary btn-sm" ${isClosed ? "disabled" : ""} onclick="openApplyModal('${escapeHtml(String(job.id))}')">
               ${isClosed ? "Closed" : "Apply Now"}
             </button>
           </div>
@@ -884,26 +986,9 @@ function getAppStatusClass(status) {
   }
 }
 
-function getAdminFilteredVacancies() {
-  const q = (adminJobSearch ? adminJobSearch.value : "").trim().toLowerCase();
-  const cat = adminJobCategoryFilter ? adminJobCategoryFilter.value : "all";
-
-  return state.vacancies.filter((job) => {
-    const matchesQuery =
-      !q ||
-      job.refCode.toLowerCase().includes(q) ||
-      job.title.toLowerCase().includes(q) ||
-      job.department.toLowerCase().includes(q) ||
-      job.campus.toLowerCase().includes(q);
-    const matchesCat = cat === "all" || job.category === cat;
-    return matchesQuery && matchesCat;
-  });
-}
-
 function getFilteredApplications() {
   const q = (adminAppSearch ? adminAppSearch.value : "").trim().toLowerCase();
   const st = adminAppStatusFilter ? adminAppStatusFilter.value : "all";
-
   return state.applications.filter((app) => {
     const matchesQuery =
       !q ||
@@ -919,597 +1004,306 @@ function getFilteredApplications() {
 function renderAdminTables() {
   updateStats();
 
-  const filteredJobs = getAdminFilteredVacancies();
-  adminJobsTbody.innerHTML = filteredJobs
-    .map((job) => {
-      const badgeClass = job.status === "Closed" ? "status-rejected" : job.status === "Closing Soon" ? "status-closing" : "status-open";
-      return `
+  if (adminJobsTbody) {
+    const adminJobs = getAdminFilteredVacancies();
+    if (adminJobs.length === 0) {
+      adminJobsTbody.innerHTML = `
         <tr>
-          <td><strong>${escapeHtml(job.refCode)}</strong></td>
-          <td>
-            <div><strong>${escapeHtml(job.title)}</strong></div>
-            <small style="color:var(--ink-muted)">${escapeHtml(job.department)}</small>
-          </td>
-          <td>
-            <div>${escapeHtml(job.category)}</div>
-            <small style="color:var(--ink-muted)">${escapeHtml(job.campus)}</small>
-          </td>
-          <td>${escapeHtml(String(job.positions))}</td>
-          <td>${escapeHtml(job.deadline)}</td>
-          <td><span class="status-badge ${badgeClass}">${escapeHtml(job.status)}</span></td>
-          <td>
-            <div class="action-group">
-              <button type="button" class="btn btn-outline btn-sm" onclick="openEditVacancyModal('${escapeHtml(job.id)}')">
-                Edit
-              </button>
-              <button type="button" class="btn btn-danger-outline btn-sm" onclick="deleteVacancy('${escapeHtml(job.id)}')">
-                Delete
-              </button>
-            </div>
-          </td>
+          <td colspan="7" style="text-align:center; color:var(--ink-muted);">No matching vacancies found.</td>
         </tr>
       `;
-    })
-    .join("");
+    } else {
+      adminJobsTbody.innerHTML = adminJobs
+        .map((job) => {
+          const isClosed = job.status === "Closed";
+          const badgeClass = isClosed ? "status-rejected" : job.status === "Closing Soon" ? "status-closing" : "status-open";
+          const jobAppsCount = state.applications.filter((a) => String(a.vacancyId) === String(job.id)).length;
+          return `
+            <tr>
+              <td><strong>${escapeHtml(job.refCode)}</strong></td>
+              <td>
+                <div><strong>${escapeHtml(job.title)}</strong></div>
+                <small style="color:var(--ink-muted)">${escapeHtml(job.department)}</small>
+              </td>
+              <td>
+                <div>${escapeHtml(job.category)}</div>
+                <small style="color:var(--ink-muted)">${escapeHtml(job.campus)}</small>
+              </td>
+              <td>${escapeHtml(String(job.positions))} seats • ${jobAppsCount} app(s)</td>
+              <td>${escapeHtml(job.deadline)}</td>
+              <td><span class="status-badge ${badgeClass}">${escapeHtml(job.status)}</span></td>
+              <td>
+                <div class="action-group">
+                  <button type="button" class="btn btn-outline btn-sm" onclick="openEditVacancyModal('${escapeHtml(String(job.id))}')">
+                    Edit
+                  </button>
+                  <button type="button" class="btn btn-danger-outline btn-sm" onclick="deleteVacancy('${escapeHtml(String(job.id))}')">
+                    Delete
+                  </button>
+                </div>
+              </td>
+            </tr>
+          `;
+        })
+        .join("");
+    }
+  }
 
-  const apps = getFilteredApplications();
-  if (apps.length === 0) {
-    adminAppsTbody.innerHTML = `
-      <tr>
-        <td colspan="7" style="text-align:center; color:var(--ink-muted);">No matching applications found.</td>
-      </tr>
-    `;
+  if (adminAppsTbody) {
+    const apps = getFilteredApplications();
+    if (apps.length === 0) {
+      adminAppsTbody.innerHTML = `
+        <tr>
+          <td colspan="7" style="text-align:center; color:var(--ink-muted);">No matching applications found.</td>
+        </tr>
+      `;
+      return;
+    }
+
+    adminAppsTbody.innerHTML = apps
+      .map((app) => {
+        const badgeClass = getAppStatusClass(app.status);
+        const cvLinkHtml = app.cvUrl
+          ? `<a href="${escapeHtml(app.cvUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(app.fileName || "Open CV")}</a>`
+          : app.fileName
+            ? `<span>${escapeHtml(app.fileName)}</span>`
+            : null;
+
+        const docInfo = [
+          app.portfolio ? `<a href="${escapeHtml(app.portfolio)}" target="_blank" rel="noopener noreferrer">Link</a>` : null,
+          cvLinkHtml
+        ]
+          .filter(Boolean)
+          .join(" • ") || "<span style='color:var(--ink-muted)'>—</span>";
+
+        const noteText = app.reviewNote
+          ? `<div style="margin-top:0.2rem; font-size:0.78rem; color:var(--ink-muted);">${escapeHtml(app.reviewNote)}</div>`
+          : "";
+
+        return `
+          <tr>
+            <td><strong>${escapeHtml(app.trackingId)}</strong></td>
+            <td>
+              <div><strong>${escapeHtml(app.name)}</strong></div>
+              <small style="color:var(--ink-muted)">${escapeHtml(app.email)} • ${escapeHtml(app.phone)}</small>
+            </td>
+            <td>${escapeHtml(app.jobTitle)}</td>
+            <td>${escapeHtml(app.qualification)} • ${escapeHtml(String(app.experience))} yr(s)</td>
+            <td>${docInfo}</td>
+            <td>
+              <span class="status-badge ${badgeClass}">${escapeHtml(app.status)}</span>
+              ${noteText}
+            </td>
+            <td>
+              <div class="action-group">
+                <select class="status-select" onchange="updateApplicationStatus('${escapeHtml(app.trackingId)}', this.value)">
+                  <option value="Submitted" ${app.status === "Submitted" ? "selected" : ""}>Submitted</option>
+                  <option value="Under Review" ${app.status === "Under Review" ? "selected" : ""}>Under Review</option>
+                  <option value="Shortlisted" ${app.status === "Shortlisted" ? "selected" : ""}>Shortlisted</option>
+                  <option value="Rejected" ${app.status === "Rejected" ? "selected" : ""}>Rejected</option>
+                </select>
+                <button type="button" class="btn btn-outline btn-sm" onclick="openApplicantDetail('${escapeHtml(app.trackingId)}')">
+                  View
+                </button>
+              </div>
+            </td>
+          </tr>
+        `;
+      })
+      .join("");
+  }
+}
+
+async function updateApplicationStatus(trackingId, newStatus) {
+  const target = state.applications.find((a) => a.trackingId === trackingId);
+  if (!target) return;
+
+  const { error } = await supabaseClient
+    .from("applications")
+    .update({ status: newStatus })
+    .eq("tracking_id", trackingId);
+
+  if (error) {
+    alert("Failed to update application status: " + error.message);
     return;
   }
 
-  adminAppsTbody.innerHTML = apps
-    .map((app) => {
-      const badgeClass = getAppStatusClass(app.status);
-      const docInfo = [
-        app.portfolio ? `<a href="${escapeHtml(app.portfolio)}" target="_blank" rel="noopener">Link</a>` : null,
-        app.fileName ? `<span>${escapeHtml(app.fileName)}</span>` : null
-      ]
-        .filter(Boolean)
-        .join(" • ") || "<span style='color:var(--ink-muted)'>—</span>";
-
-      return `
-        <tr>
-          <td><strong>${escapeHtml(app.trackingId)}</strong></td>
-          <td>
-            <div><strong>${escapeHtml(app.name)}</strong></div>
-            <small style="color:var(--ink-muted)">${escapeHtml(app.email)} • ${escapeHtml(app.phone)}</small>
-          </td>
-          <td>${escapeHtml(app.jobTitle)}</td>
-          <td>${escapeHtml(app.qualification)} • ${escapeHtml(String(app.experience))} yr(s)</td>
-          <td>${docInfo}</td>
-          <td><span class="status-badge ${badgeClass}">${escapeHtml(app.status)}</span></td>
-          <td>
-            <div class="action-group">
-              <select class="status-select" onchange="updateApplicationStatus('${escapeHtml(app.trackingId)}', this.value)">
-                <option value="Submitted" ${app.status === "Submitted" ? "selected" : ""}>Submitted</option>
-                <option value="Under Review" ${app.status === "Under Review" ? "selected" : ""}>Under Review</option>
-                <option value="Shortlisted" ${app.status === "Shortlisted" ? "selected" : ""}>Shortlisted</option>
-                <option value="Rejected" ${app.status === "Rejected" ? "selected" : ""}>Rejected</option>
-              </select>
-              <button type="button" class="btn btn-outline btn-sm" onclick="openApplicantDetail('${escapeHtml(app.trackingId)}')">
-                View
-              </button>
-            </div>
-          </td>
-        </tr>
-      `;
-    })
-    .join("");
+  target.status = newStatus;
+  updateStats();
+  if (isAdminLoggedIn()) renderAdminTables();
+  if (isApplicantLoggedIn()) renderUserDashboard();
 }
 
 function openApplicantDetail(trackingId) {
   const app = state.applications.find((a) => a.trackingId === trackingId);
   if (!app) return;
 
-  appDetailTracking.textContent = `${app.trackingId} • ${app.status}`;
-  appDetailTitle.textContent = app.name;
+  if (appDetailTracking) appDetailTracking.textContent = `${app.trackingId} • ${app.status}`;
+  if (appDetailTitle) appDetailTitle.textContent = app.name;
 
   const cvDisplay = app.cvUrl
-    ? `<a href="${escapeHtml(app.cvUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(app.fileName || "Download CV")}</a>`
+    ? `<a href="${escapeHtml(app.cvUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(app.fileName || "Open CV")}</a>`
     : escapeHtml(app.fileName || "None attached");
 
-  appDetailBody.innerHTML = `
-    <div class="detail-meta-grid">
-      <div><strong>Email:</strong> ${escapeHtml(app.email)}</div>
-      <div><strong>Phone:</strong> ${escapeHtml(app.phone)}</div>
-      <div><strong>Position:</strong> ${escapeHtml(app.jobTitle)} (${escapeHtml(app.refCode)})</div>
-      <div><strong>Qualification:</strong> ${escapeHtml(app.qualification)}</div>
-      <div><strong>Experience:</strong> ${escapeHtml(String(app.experience))} year(s)</div>
-      <div><strong>CGPA:</strong> ${escapeHtml(app.cgpa || "Not specified")}</div>
-      <div><strong>Submitted:</strong> ${escapeHtml(app.submittedAt)}</div>
-      <div><strong>CV File:</strong> ${cvDisplay}</div>
-    </div>
-    <h4>Cover Letter / Summary</h4>
-    <p>${escapeHtml(app.coverLetter || "")}</p>
-  `;
+  if (appDetailBody) {
+    appDetailBody.innerHTML = `
+      <div class="detail-meta-grid">
+        <div><strong>Email:</strong> ${escapeHtml(app.email)}</div>
+        <div><strong>Phone:</strong> ${escapeHtml(app.phone)}</div>
+        <div><strong>Position:</strong> ${escapeHtml(app.jobTitle)} (${escapeHtml(app.refCode)})</div>
+        <div><strong>Qualification:</strong> ${escapeHtml(app.qualification)}</div>
+        <div><strong>Experience:</strong> ${escapeHtml(String(app.experience))} year(s)</div>
+        <div><strong>CGPA:</strong> ${escapeHtml(app.cgpa || "Not specified")}</div>
+        <div><strong>Submitted:</strong> ${escapeHtml(app.submittedAt)}</div>
+        <div><strong>CV File:</strong> ${cvDisplay}</div>
+      </div>
+      <h4>Cover Letter / Summary</h4>
+      <p>${escapeHtml(app.coverLetter || "")}</p>
+    `;
+  }
 
   showModal(appDetailModal);
 }
 
-async function deleteVacancy(jobId) {
-  const { error } = await supabaseClient.from("vacancies").delete().eq("id", jobId);
-  if (error) {
-    alert("Failed to delete vacancy: " + error.message);
-    return;
-  }
-  state.vacancies = state.vacancies.filter((j) => j.id !== jobId);
-  renderVacancies();
-  if (isAdminLoggedIn()) renderAdminTables();
-}
-
-async function updateApplicationStatus(trackingId, newStatus) {
-  const { error } = await supabaseClient
-    .from("applications")
-    .update({ status: newStatus })
-    .eq("tracking_id", trackingId);
-  if (error) {
-    alert("Failed to update status: " + error.message);
-    return;
-  }
-  const target = state.applications.find((a) => a.trackingId === trackingId);
-  if (target) target.status = newStatus;
-  if (isAdminLoggedIn()) renderAdminTables();
-  if (isApplicantLoggedIn()) renderUserDashboard();
-}
-
 function openJobDetail(jobId) {
-  const job = state.vacancies.find((item) => item.id === jobId);
+  const job = state.vacancies.find((item) => String(item.id) === String(jobId));
   if (!job) return;
 
   state.selectedJobId = job.id;
-  detailRef.textContent = `${job.refCode} • ${job.category}`;
-  detailTitle.textContent = job.title;
+  if (detailRef) detailRef.textContent = `${job.refCode} • ${job.category}`;
+  if (detailTitle) detailTitle.textContent = job.title;
 
   const qualItems = (job.qualifications || []).map((q) => `<li>${escapeHtml(q)}</li>`).join("");
   const respItems = (job.responsibilities || []).map((r) => `<li>${escapeHtml(r)}</li>`).join("");
 
-  detailBody.innerHTML = `
-    <div class="detail-meta-grid">
-      <div><strong>Department:</strong> ${escapeHtml(job.department)}</div>
-      <div><strong>Campus:</strong> ${escapeHtml(job.campus)}</div>
-      <div><strong>Employment Type:</strong> ${escapeHtml(job.type)}</div>
-      <div><strong>Openings:</strong> ${escapeHtml(String(job.positions))}</div>
-      <div><strong>Salary / Grade:</strong> ${escapeHtml(job.salaryScale)}</div>
-      <div><strong>Deadline:</strong> ${escapeHtml(job.deadline)} (${escapeHtml(job.status)})</div>
-    </div>
+  if (detailBody) {
+    detailBody.innerHTML = `
+      <div class="detail-meta-grid">
+        <div><strong>Department:</strong> ${escapeHtml(job.department)}</div>
+        <div><strong>Campus:</strong> ${escapeHtml(job.campus)}</div>
+        <div><strong>Employment Type:</strong> ${escapeHtml(job.type)}</div>
+        <div><strong>Openings:</strong> ${escapeHtml(String(job.positions))}</div>
+        <div><strong>Salary / Grade:</strong> ${escapeHtml(job.salaryScale)}</div>
+        <div><strong>Deadline:</strong> ${escapeHtml(job.deadline)}</div>
+      </div>
+      <h4>Overview</h4>
+      <p>${escapeHtml(job.summary)}</p>
+      <h4>Minimum Qualifications</h4>
+      <ul class="detail-list">${qualItems}</ul>
+      ${respItems ? `<h4>Key Responsibilities</h4><ul class="detail-list">${respItems}</ul>` : ""}
+    `;
+  }
 
-    <h4>Overview</h4>
-    <p>${escapeHtml(job.summary)}</p>
-
-    <h4>Minimum Qualifications</h4>
-    <ul class="detail-list">${qualItems}</ul>
-
-    ${respItems ? `<h4>Key Responsibilities</h4><ul class="detail-list">${respItems}</ul>` : ""}
-  `;
+  if (detailApplyBtn) {
+    detailApplyBtn.disabled = job.status === "Closed";
+  }
 
   showModal(detailModal);
 }
 
 function openApplyModal(jobId) {
-  const job = state.vacancies.find((item) => item.id === jobId);
+  const job = state.vacancies.find((item) => String(item.id) === String(jobId));
   if (!job) return;
-  if (job.status === "Closed") {
-    alert("Applications for this position are closed.");
-    return;
-  }
 
   state.selectedJobId = job.id;
-  applyRef.textContent = job.refCode;
-  applyTitle.textContent = `Apply: ${job.title}`;
-  applyJobId.value = job.id;
+  if (applyRef) applyRef.textContent = job.refCode;
+  if (applyTitle) applyTitle.textContent = `Apply: ${job.title}`;
+  if (applyJobId) applyJobId.value = job.id;
 
-  applicationForm.reset();
-  if (isApplicantLoggedIn()) {
-    document.getElementById("applicant-name").value = state.session.name || "";
-    document.getElementById("applicant-email").value = state.session.email || "";
-    document.getElementById("applicant-phone").value = state.session.phone || "";
+  if (applicationForm) {
+    applicationForm.reset();
+    applicationForm.classList.remove("hidden");
   }
+  if (applyReceipt) applyReceipt.classList.add("hidden");
 
-  applicationForm.classList.remove("hidden");
-  applyReceipt.classList.add("hidden");
+  if (isApplicantLoggedIn()) {
+    const nameEl = document.getElementById("applicant-name");
+    const emailEl = document.getElementById("applicant-email");
+    const phoneEl = document.getElementById("applicant-phone");
+    if (nameEl) nameEl.value = state.session.name || "";
+    if (emailEl) emailEl.value = state.session.email || "";
+    if (phoneEl) phoneEl.value = state.session.phone || "";
+  }
 
   showModal(applyModal);
 }
 
 function openNewVacancyModal() {
-  editJobIdInput.value = "";
-  postModalTitle.textContent = "Post New Job Vacancy";
-  postVacancyForm.reset();
+  if (editJobIdInput) editJobIdInput.value = "";
+  if (postModalTitle) postModalTitle.textContent = "Post New Vacancy";
+  if (postVacancyForm) postVacancyForm.reset();
   showModal(postModal);
 }
 
 function openEditVacancyModal(jobId) {
-  const job = state.vacancies.find((item) => item.id === jobId);
+  const job = state.vacancies.find((item) => String(item.id) === String(jobId));
   if (!job) return;
 
-  editJobIdInput.value = job.id;
-  postModalTitle.textContent = "Edit Job Vacancy";
-  document.getElementById("job-ref").value = job.refCode;
-  document.getElementById("job-title").value = job.title;
-  document.getElementById("job-department").value = job.department;
-  document.getElementById("job-category").value = job.category;
-  document.getElementById("job-campus").value = job.campus;
-  document.getElementById("job-type").value = job.type;
-  document.getElementById("job-positions").value = job.positions;
-  document.getElementById("job-salary").value = job.salaryScale;
-  document.getElementById("job-deadline").value = job.deadline;
-  document.getElementById("job-status").value = job.status;
-  document.getElementById("job-summary").value = job.summary;
-  document.getElementById("job-qualifications").value = (job.qualifications || []).join("\n");
-  document.getElementById("job-responsibilities").value = (job.responsibilities || []).join("\n");
+  if (editJobIdInput) editJobIdInput.value = job.id;
+  if (postModalTitle) postModalTitle.textContent = `Edit Vacancy (${job.refCode})`;
+
+  const setVal = (id, val) => {
+    const el = document.getElementById(id);
+    if (el) el.value = val ?? "";
+  };
+
+  setVal("post-title", job.title);
+  setVal("post-department", job.department);
+  setVal("post-category", job.category);
+  setVal("post-campus", job.campus);
+  setVal("post-type", job.type);
+  setVal("post-positions", job.positions);
+  setVal("post-salary", job.salaryScale);
+  setVal("post-deadline", job.deadline);
+  setVal("post-status", job.status);
+  setVal("post-qualifications", (job.qualifications || []).join("\n"));
+  setVal("post-summary", job.summary);
+
   showModal(postModal);
 }
 
-// --- Tracking ID Lookup ---
-trackForm?.addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const code = trackIdInput.value.trim().toUpperCase();
-  if (!code) return;
-
-  trackResultBox.innerHTML = "<p>Checking status...</p>";
-  const { data, error } = await supabaseClient
-    .from("applications")
-    .select("*")
-    .eq("tracking_id", code)
-    .maybeSingle();
-
-  if (error || !data) {
-    trackResultBox.innerHTML = `<p style="color:#b91c1c;">No application found with Tracking ID <strong>${escapeHtml(code)}</strong>.</p>`;
-    return;
-  }
-
-  const badgeClass = getAppStatusClass(data.status);
-  trackResultBox.innerHTML = `
-    <div style="border:1px solid #e2e8f0; border-radius:8px; padding:12px;">
-      <div><strong>Applicant:</strong> ${escapeHtml(data.full_name)}</div>
-      <div><strong>Position:</strong> ${escapeHtml(data.job_title)} (${escapeHtml(data.ref_code)})</div>
-      <div><strong>Campus:</strong> ${escapeHtml(data.campus || "Main Campus")}</div>
-      <div><strong>Submitted:</strong> ${escapeHtml(data.submitted_at)}</div>
-      <div style="margin-top:6px;"><strong>Current Status:</strong> <span class="status-badge ${badgeClass}">${escapeHtml(data.status)}</span></div>
-    </div>
-  `;
-});
-
-// Auth & Forms Event Listeners
-loginForm.addEventListener("submit", async (e) => {
-  e.preventDefault();
-  loginError.classList.add("hidden");
-  const email = document.getElementById("login-email").value.trim().toLowerCase();
-  const password = document.getElementById("login-password").value;
-
+async function deleteVacancy(jobId) {
+  if (!confirm("Are you sure you want to delete this vacancy?")) return;
   try {
-    const profile = await signInWithRoleDB(email, password);
-    if (!profile) {
-      loginError.textContent = "Invalid email or password.";
-      loginError.classList.remove("hidden");
-      return;
-    }
-
-    state.session = {
-      id: profile.id,
-      name: profile.full_name,
-      email: profile.email,
-      phone: profile.phone || "",
-      role: profile.role
-    };
-    state.previewPublicInAdmin = false;
-    saveSession(state.session);
-    if (isApplicantLoggedIn()) await loadSavedJobsFromDB();
-    hideModal(loginModal);
-    loginForm.reset();
-    syncWorkspaceUI();
-  } catch (err) {
-    loginError.textContent = "Sign-in failed: " + err.message;
-    loginError.classList.remove("hidden");
-  }
-});
-
-signupForm.addEventListener("submit", async (e) => {
-  e.preventDefault();
-  signupError.classList.add("hidden");
-  const name = document.getElementById("signup-name").value.trim();
-  const email = document.getElementById("signup-email").value.trim().toLowerCase();
-  const phone = document.getElementById("signup-phone").value.trim();
-  const password = document.getElementById("signup-password").value;
-  const hashedPassword = await hashPasswordSHA256(password);
-
-  const { data: created, error } = await supabaseClient
-    .from("profiles")
-    .insert([{ full_name: name, email, phone, password: hashedPassword, role: "applicant" }])
-    .select()
-    .single();
-
-  if (error) {
-    signupError.textContent = error.code === "23505" ? "An account with this email already exists." : error.message;
-    signupError.classList.remove("hidden");
-    return;
-  }
-
-  state.session = {
-    id: created.id,
-    name: created.full_name,
-    email: created.email,
-    phone: created.phone || "",
-    role: created.role
-  };
-  saveSession(state.session);
-  state.savedJobIds = [];
-  hideModal(signupModal);
-  signupForm.reset();
-  syncWorkspaceUI();
-});
-
-adminSecurityForm.addEventListener("submit", async (e) => {
-  e.preventDefault();
-  adminSecError.classList.add("hidden");
-  adminSecSuccess.classList.add("hidden");
-
-  if (!isAdminLoggedIn()) return;
-  const currentPass = document.getElementById("admin-current-password").value;
-  const newPass = document.getElementById("admin-new-password").value;
-  const confirmPass = document.getElementById("admin-confirm-password").value;
-
-  const profile = await signInWithRoleDB(state.session.email, currentPass);
-  if (!profile) {
-    adminSecError.textContent = "Current password is incorrect.";
-    adminSecError.classList.remove("hidden");
-    return;
-  }
-  if (newPass.length < 6) {
-    adminSecError.textContent = "New password must be at least 6 characters.";
-    adminSecError.classList.remove("hidden");
-    return;
-  }
-  if (newPass !== confirmPass) {
-    adminSecError.textContent = "New passwords do not match.";
-    adminSecError.classList.remove("hidden");
-    return;
-  }
-
-  try {
-    await updateProfilePasswordDB(profile.id, newPass);
-    adminSecSuccess.textContent = "Admin password updated securely (SHA-256).";
-    adminSecSuccess.classList.remove("hidden");
-    adminSecurityForm.reset();
-  } catch (err) {
-    adminSecError.textContent = "Failed to update password: " + err.message;
-    adminSecError.classList.remove("hidden");
-  }
-});
-
-applicationForm.addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const job = state.vacancies.find((item) => item.id === applyJobId.value);
-  if (!job) return;
-  if (job.status === "Closed") {
-    alert("This vacancy has closed.");
-    return;
-  }
-
-  const applicantEmailVal = document.getElementById("applicant-email").value.trim().toLowerCase();
-  if (hasAlreadyApplied(applicantEmailVal, job.id)) {
-    alert("You have already submitted an application for this position.");
-    return;
-  }
-
-  const trackingId = `BHU-APP-${Math.floor(100000 + Math.random() * 900000)}`;
-  const fileInput = document.getElementById("applicant-cv");
-  const fileName = fileInput && fileInput.files && fileInput.files[0] ? fileInput.files[0].name : "";
-
-  const payload = {
-    tracking_id: trackingId,
-    vacancy_id: job.id,
-    full_name: document.getElementById("applicant-name").value.trim(),
-    email: applicantEmailVal,
-    phone: document.getElementById("applicant-phone").value.trim(),
-    qualification: document.getElementById("applicant-qualification").value.trim(),
-    experience_years: Number(document.getElementById("applicant-experience").value || 0),
-    cgpa: document.getElementById("applicant-cgpa").value.trim(),
-    portfolio_url: document.getElementById("applicant-portfolio").value.trim(),
-    file_name: fileName,
-    cover_letter: document.getElementById("applicant-cover").value.trim(),
-    job_title: job.title,
-    ref_code: job.refCode,
-    campus: job.campus,
-    status: "Submitted"
-  };
-
-  try {
-    const saved = await submitApplicationToDB(payload);
-    state.applications.unshift(normalizeApplicationRow(saved));
-    updateStats();
-    if (isApplicantLoggedIn()) renderUserDashboard();
-    applicationForm.classList.add("hidden");
-    applyReceipt.classList.remove("hidden");
-    receiptTrackingId.textContent = trackingId;
-    receiptSummary.textContent = `${payload.full_name} applied for ${job.title} (${job.refCode}).`;
-  } catch (err) {
-    alert("Could not submit application: " + err.message);
-  }
-});
-
-postVacancyForm.addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const editId = editJobIdInput.value;
-  const qualLines = document
-    .getElementById("job-qualifications")
-    .value.split("\n")
-    .map((s) => s.trim())
-    .filter(Boolean);
-  const respLines = document
-    .getElementById("job-responsibilities")
-    .value.split("\n")
-    .map((s) => s.trim())
-    .filter(Boolean);
-
-  const payload = {
-    ref_code: document.getElementById("job-ref").value.trim(),
-    title: document.getElementById("job-title").value.trim(),
-    department: document.getElementById("job-department").value.trim(),
-    category: document.getElementById("job-category").value,
-    campus: document.getElementById("job-campus").value,
-    employment_type: document.getElementById("job-type").value.trim(),
-    positions: Number(document.getElementById("job-positions").value || 1),
-    salary_scale: document.getElementById("job-salary").value.trim(),
-    deadline: document.getElementById("job-deadline").value,
-    status: document.getElementById("job-status").value,
-    summary: document.getElementById("job-summary").value.trim(),
-    qualifications: qualLines,
-    responsibilities: respLines
-  };
-
-  try {
-    if (editId) {
-      const { data: updated, error } = await supabaseClient
-        .from("vacancies")
-        .update(payload)
-        .eq("id", editId)
-        .select()
-        .single();
-      if (error) throw error;
-      const idx = state.vacancies.findIndex((j) => j.id === editId);
-      if (idx !== -1) state.vacancies[idx] = normalizeVacancyRow(updated);
-    } else {
-      const created = await createVacancyInDB(payload);
-      state.vacancies.unshift(normalizeVacancyRow(created));
-    }
-    hideModal(postModal);
+    await deleteVacancyFromDB(jobId);
+    state.vacancies = state.vacancies.filter((j) => String(j.id) !== String(jobId));
     renderVacancies();
     if (isAdminLoggedIn()) renderAdminTables();
   } catch (err) {
-    alert("Error saving vacancy: " + err.message);
+    alert("Failed to delete vacancy: " + err.message);
   }
-});
-
-// UI Navigation & Modal Triggers
-openLoginBtn?.addEventListener("click", () => {
-  loginError.classList.add("hidden");
-  showModal(loginModal);
-});
-openSignupBtn?.addEventListener("click", () => {
-  signupError.classList.add("hidden");
-  showModal(signupModal);
-});
-heroSignupBtn?.addEventListener("click", () => {
-  signupError.classList.add("hidden");
-  showModal(signupModal);
-});
-switchToSignupBtn?.addEventListener("click", () => {
-  hideModal(loginModal);
-  showModal(signupModal);
-});
-switchToLoginBtn?.addEventListener("click", () => {
-  hideModal(signupModal);
-  showModal(loginModal);
-});
-openAdminSecurityBtn?.addEventListener("click", () => {
-  adminSecError.classList.add("hidden");
-  adminSecSuccess.classList.add("hidden");
-  showModal(adminSecurityModal);
-});
-adminSecurityBannerBtn?.addEventListener("click", () => {
-  adminSecError.classList.add("hidden");
-  adminSecSuccess.classList.add("hidden");
-  showModal(adminSecurityModal);
-});
-openPostModalBtn?.addEventListener("click", openNewVacancyModal);
-adminPostBtn?.addEventListener("click", openNewVacancyModal);
-document.getElementById("export-csv-btn")?.addEventListener("click", exportApplicationsToCSV);
-document.getElementById("export-vacancies-csv-btn")?.addEventListener("click", exportVacanciesToCSV);
-document.getElementById("open-track-modal-btn")?.addEventListener("click", () => {
-  if (trackResultBox) trackResultBox.innerHTML = "";
-  trackForm?.reset();
-  showModal(trackModal);
-});
-
-function logoutUser() {
-  state.session = null;
-  state.previewPublicInAdmin = false;
-  state.savedJobIds = [];
-  saveSession(null);
-  syncWorkspaceUI();
 }
 
-userLogoutBtn?.addEventListener("click", logoutUser);
-adminLogoutBtn?.addEventListener("click", logoutUser);
-adminSwitchToPublicBtn?.addEventListener("click", () => {
-  state.previewPublicInAdmin = !state.previewPublicInAdmin;
-  syncWorkspaceUI();
-});
-
-document.querySelectorAll("[data-close-modal]").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    const target = document.getElementById(btn.dataset.closeModal);
-    hideModal(target);
-  });
-});
-
+// --- Event Listeners ---
 document.querySelectorAll(".lang-btn").forEach((btn) => {
   btn.addEventListener("click", () => applyLanguage(btn.dataset.lang));
 });
 
-[searchInput, categoryFilter, campusFilter, statusFilter, savedOnlyFilter].forEach((el) => {
-  el?.addEventListener("input", renderVacancies);
-  el?.addEventListener("change", renderVacancies);
-});
-
-[adminAppSearch, adminAppStatusFilter, adminJobSearch, adminJobCategoryFilter].forEach((el) => {
-  el?.addEventListener("input", renderAdminTables);
-  el?.addEventListener("change", renderAdminTables);
-});
-
-function resetAllFilters() {
-  searchInput.value = "";
-  categoryFilter.value = "all";
-  campusFilter.value = "all";
-  statusFilter.value = "all";
-  if (savedOnlyFilter) savedOnlyFilter.checked = false;
-  renderVacancies();
-}
-
-resetFiltersBtn?.addEventListener("click", resetAllFilters);
-emptyResetBtn?.addEventListener("click", resetAllFilters);
-
-// Admin Tabs
-document.querySelectorAll(".admin-tab").forEach((tab) => {
-  tab.addEventListener("click", () => {
-    document.querySelectorAll(".admin-tab").forEach((t) => t.classList.remove("active"));
-    tab.classList.add("active");
-    const targetPanel = tab.dataset.tab;
-    document.querySelectorAll(".admin-panel").forEach((panel) => {
-      panel.classList.toggle("hidden", panel.id !== targetPanel);
-    });
+document.querySelectorAll("[data-close-modal]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const targetId = btn.getAttribute("data-close-modal");
+    const modal = document.getElementById(targetId);
+    hideModal(modal);
   });
 });
 
-// Initialize
-async function initApp() {
-  initDates();
-  applyLanguage(state.lang);
-  await refreshAllFromDB();
-  syncWorkspaceUI();
-}
-
-initApp();
-// --- Show / Hide Password Toggle ---
-document.addEventListener("click", (event) => {
-  const btn = event.target.closest("[data-toggle-pw]");
-  if (!btn) return;
-
-  const inputId = btn.getAttribute("data-toggle-pw");
-  const input = document.getElementById(inputId);
-  if (!input) return;
-
-  const isHidden = input.type === "password";
-  input.type = isHidden ? "text" : "password";
-  btn.textContent = isHidden ? "Hide" : "Show";
+document.querySelectorAll(".modal-backdrop").forEach((backdrop) => {
+  backdrop.addEventListener("click", (e) => {
+    if (e.target === backdrop) hideModal(backdrop);
+  });
 });
-// --- Admin Dashboard Tabs (Vacancies Manager / Applicants Pipeline) ---
+
+document.querySelectorAll("[data-toggle-pw]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const inputId = btn.getAttribute("data-toggle-pw");
+    const input = document.getElementById(inputId);
+    if (!input) return;
+    const isPassword = input.type === "password";
+    input.type = isPassword ? "text" : "password";
+    btn.textContent = isPassword ? "Hide" : "Show";
+  });
+});
+
 document.querySelectorAll("[data-admin-tab]").forEach((tabBtn) => {
   tabBtn.addEventListener("click", () => {
     const targetPanelId = tabBtn.getAttribute("data-admin-tab");
@@ -1527,3 +1321,399 @@ document.querySelectorAll("[data-admin-tab]").forEach((tabBtn) => {
     }
   });
 });
+
+if (openLoginBtn) {
+  openLoginBtn.addEventListener("click", () => {
+    if (loginForm) loginForm.reset();
+    if (loginError) loginError.textContent = "";
+    showModal(loginModal);
+  });
+}
+
+if (openSignupBtn) {
+  openSignupBtn.addEventListener("click", () => {
+    if (signupForm) signupForm.reset();
+    if (signupError) signupError.textContent = "";
+    showModal(signupModal);
+  });
+}
+
+if (heroSignupBtn) {
+  heroSignupBtn.addEventListener("click", () => {
+    if (signupForm) signupForm.reset();
+    if (signupError) signupError.textContent = "";
+    showModal(signupModal);
+  });
+}
+
+if (switchToSignupBtn) {
+  switchToSignupBtn.addEventListener("click", () => {
+    hideModal(loginModal);
+    if (signupForm) signupForm.reset();
+    if (signupError) signupError.textContent = "";
+    showModal(signupModal);
+  });
+}
+
+if (switchToLoginBtn) {
+  switchToLoginBtn.addEventListener("click", () => {
+    hideModal(signupModal);
+    if (loginForm) loginForm.reset();
+    if (loginError) loginError.textContent = "";
+    showModal(loginModal);
+  });
+}
+
+if (loginForm) {
+  loginForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (loginError) loginError.textContent = "";
+
+    const emailInput = document.getElementById("login-email");
+    const pwInput = document.getElementById("login-password");
+    const email = emailInput ? emailInput.value.trim() : "";
+    const password = pwInput ? pwInput.value : "";
+
+    try {
+      const profile = await signInWithRoleDB(email, password);
+      if (!profile) {
+        if (loginError) loginError.textContent = "Invalid email or password.";
+        return;
+      }
+
+      state.session = {
+        id: profile.id,
+        name: profile.full_name,
+        email: profile.email,
+        phone: profile.phone || "",
+        role: profile.role || "applicant"
+      };
+      state.previewPublicInAdmin = false;
+      saveSession(state.session);
+      await loadSavedJobsFromDB();
+      hideModal(loginModal);
+      syncWorkspaceUI();
+    } catch (err) {
+      if (loginError) loginError.textContent = "Sign-in failed: " + err.message;
+    }
+  });
+}
+
+if (signupForm) {
+  signupForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (signupError) signupError.textContent = "";
+
+    const fullName = (document.getElementById("signup-name")?.value || "").trim();
+    const email = (document.getElementById("signup-email")?.value || "").trim().toLowerCase();
+    const phone = (document.getElementById("signup-phone")?.value || "").trim();
+    const password = document.getElementById("signup-password")?.value || "";
+
+    if (password.length < 6) {
+      if (signupError) signupError.textContent = "Password must be at least 6 characters.";
+      return;
+    }
+
+    try {
+      const created = await signUpApplicantDB({ fullName, email, phone, password });
+      state.session = {
+        id: created.id,
+        name: created.full_name,
+        email: created.email,
+        phone: created.phone || "",
+        role: created.role || "applicant"
+      };
+      saveSession(state.session);
+      hideModal(signupModal);
+      syncWorkspaceUI();
+    } catch (err) {
+      if (signupError) signupError.textContent = "Registration failed: " + err.message;
+    }
+  });
+}
+
+const handleLogout = () => {
+  state.session = null;
+  state.savedJobIds = [];
+  state.previewPublicInAdmin = false;
+  saveSession(null);
+  syncWorkspaceUI();
+};
+
+if (userLogoutBtn) userLogoutBtn.addEventListener("click", handleLogout);
+if (adminLogoutBtn) adminLogoutBtn.addEventListener("click", handleLogout);
+
+if (adminSwitchToPublicBtn) {
+  adminSwitchToPublicBtn.addEventListener("click", () => {
+    state.previewPublicInAdmin = !state.previewPublicInAdmin;
+    syncWorkspaceUI();
+  });
+}
+
+if (refreshDataBtn) {
+  refreshDataBtn.addEventListener("click", async () => {
+    await refreshAllFromDB();
+    syncWorkspaceUI();
+  });
+}
+
+const openSecurity = () => {
+  if (adminSecurityForm) adminSecurityForm.reset();
+  if (adminSecError) adminSecError.textContent = "";
+  if (adminSecSuccess) {
+    adminSecSuccess.textContent = "";
+    adminSecSuccess.classList.add("hidden");
+  }
+  showModal(adminSecurityModal);
+};
+
+if (openAdminSecurityBtn) openAdminSecurityBtn.addEventListener("click", openSecurity);
+if (adminSecurityBannerBtn) adminSecurityBannerBtn.addEventListener("click", openSecurity);
+
+if (adminSecurityForm) {
+  adminSecurityForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!isAdminLoggedIn()) return;
+    if (adminSecError) adminSecError.textContent = "";
+    if (adminSecSuccess) {
+      adminSecSuccess.textContent = "";
+      adminSecSuccess.classList.add("hidden");
+    }
+
+    const currentPw = document.getElementById("sec-current-pw")?.value || "";
+    const newPw = document.getElementById("sec-new-pw")?.value || "";
+    const confirmPw = document.getElementById("sec-confirm-pw")?.value || "";
+
+    if (newPw.length < 6) {
+      if (adminSecError) adminSecError.textContent = "New password must be at least 6 characters.";
+      return;
+    }
+    if (newPw !== confirmPw) {
+      if (adminSecError) adminSecError.textContent = "New password and confirmation do not match.";
+      return;
+    }
+
+    try {
+      const verified = await signInWithRoleDB(state.session.email, currentPw);
+      if (!verified) {
+        if (adminSecError) adminSecError.textContent = "Current password is incorrect.";
+        return;
+      }
+      await updateProfilePasswordDB(verified.id, newPw);
+      if (adminSecSuccess) {
+        adminSecSuccess.textContent = "Password updated successfully.";
+        adminSecSuccess.classList.remove("hidden");
+      }
+    } catch (err) {
+      if (adminSecError) adminSecError.textContent = "Failed to update password: " + err.message;
+    }
+  });
+}
+
+if (openPostModalBtn) openPostModalBtn.addEventListener("click", openNewVacancyModal);
+if (adminPostBtn) adminPostBtn.addEventListener("click", openNewVacancyModal);
+
+if (postVacancyForm) {
+  postVacancyForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!isAdminLoggedIn()) return;
+
+    const existingId = editJobIdInput ? editJobIdInput.value : "";
+    const title = (document.getElementById("post-title")?.value || "").trim();
+    const department = (document.getElementById("post-department")?.value || "").trim();
+    const category = document.getElementById("post-category")?.value || "Academic";
+    const campus = document.getElementById("post-campus")?.value || "Main Campus (Bule Hora)";
+    const type = document.getElementById("post-type")?.value || "Full-Time Permanent";
+    const positions = Number(document.getElementById("post-positions")?.value || 1);
+    const salaryScale = (document.getElementById("post-salary")?.value || "").trim();
+    const deadline = document.getElementById("post-deadline")?.value || "";
+    const status = document.getElementById("post-status")?.value || "Open";
+    const qualRaw = document.getElementById("post-qualifications")?.value || "";
+    const summary = (document.getElementById("post-summary")?.value || "").trim();
+
+    const qualifications = qualRaw
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean);
+
+    const payload = {
+      title,
+      department,
+      category,
+      campus,
+      employment_type: type,
+      positions,
+      salary_scale: salaryScale,
+      deadline,
+      status,
+      qualifications,
+      summary
+    };
+
+    try {
+      if (existingId) {
+        await updateVacancyInDB(existingId, payload);
+      } else {
+        payload.ref_code = `BHU-HR-2026-${Math.floor(10 + Math.random() * 89)}`;
+        await createVacancyInDB(payload);
+      }
+      await refreshAllFromDB();
+      hideModal(postModal);
+      renderVacancies();
+      renderAdminTables();
+    } catch (err) {
+      alert("Failed to save vacancy: " + err.message);
+    }
+  });
+}
+
+if (detailApplyBtn) {
+  detailApplyBtn.addEventListener("click", () => {
+    hideModal(detailModal);
+    if (state.selectedJobId) openApplyModal(state.selectedJobId);
+  });
+}
+
+if (applicationForm) {
+  applicationForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const jobId = applyJobId ? applyJobId.value : state.selectedJobId;
+    const job = state.vacancies.find((j) => String(j.id) === String(jobId));
+    if (!job) return;
+
+    const name = (document.getElementById("applicant-name")?.value || "").trim();
+    const email = (document.getElementById("applicant-email")?.value || "").trim().toLowerCase();
+    const phone = (document.getElementById("applicant-phone")?.value || "").trim();
+    const qualification = (document.getElementById("applicant-qualification")?.value || "").trim();
+    const experience = Number(document.getElementById("applicant-experience")?.value || 0);
+    const cgpa = (document.getElementById("applicant-cgpa")?.value || "").trim();
+    const portfolio = (document.getElementById("applicant-portfolio")?.value || "").trim();
+    const coverLetter = (document.getElementById("applicant-cover")?.value || "").trim();
+
+    const fileInput = document.getElementById("applicant-cv") || document.getElementById("applicant-cv-file");
+    const cvFile = fileInput && fileInput.files && fileInput.files[0] ? fileInput.files[0] : null;
+
+    if (hasAlreadyApplied(email, job.id)) {
+      alert("You have already submitted an application for this position with this email.");
+      return;
+    }
+
+    try {
+      const { fileName, cvUrl } = await uploadCvToStorage(cvFile);
+      const trackingId = `BHU-APP-${Math.floor(100000 + Math.random() * 900000)}`;
+      const submittedAt = new Date().toISOString().slice(0, 10);
+
+      const dbPayload = {
+        tracking_id: trackingId,
+        vacancy_id: job.id,
+        full_name: name,
+        email,
+        phone,
+        qualification,
+        experience_years: experience,
+        cgpa,
+        portfolio_url: portfolio,
+        file_name: fileName,
+        cv_url: cvUrl,
+        cover_letter: coverLetter,
+        job_title: job.title,
+        ref_code: job.refCode,
+        campus: job.campus,
+        status: "Submitted",
+        submitted_at: submittedAt
+      };
+
+      const savedRow = await submitApplicationToDB(dbPayload);
+      const normalized = normalizeApplicationRow(savedRow);
+      state.applications.unshift(normalized);
+
+      updateStats();
+      if (isApplicantLoggedIn()) renderUserDashboard();
+      if (isAdminLoggedIn()) renderAdminTables();
+
+      if (receiptTrackingId) receiptTrackingId.textContent = trackingId;
+      if (receiptSummary) {
+        receiptSummary.textContent = `${name} — ${job.title} (${job.refCode})`;
+      }
+      applicationForm.classList.add("hidden");
+      if (applyReceipt) applyReceipt.classList.remove("hidden");
+    } catch (err) {
+      alert("Failed to submit application: " + err.message);
+    }
+  });
+}
+
+if (printReceiptBtn) {
+  printReceiptBtn.addEventListener("click", () => {
+    window.print();
+  });
+}
+
+if (openTrackModalBtn) {
+  openTrackModalBtn.addEventListener("click", () => {
+    if (trackForm) trackForm.reset();
+    if (trackResultBox) trackResultBox.innerHTML = "";
+    showModal(trackModal);
+  });
+}
+
+if (trackForm) {
+  trackForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const code = (trackIdInput ? trackIdInput.value : "").trim().toUpperCase();
+    const found = state.applications.find((a) => String(a.trackingId).toUpperCase() === code);
+
+    if (!trackResultBox) return;
+    if (!found) {
+      trackResultBox.innerHTML = `<p class="error-text">No application found with Tracking ID "${escapeHtml(code)}".</p>`;
+      return;
+    }
+
+    const badgeClass = getAppStatusClass(found.status);
+    trackResultBox.innerHTML = `
+      <div class="detail-meta-grid">
+        <div><strong>Applicant:</strong> ${escapeHtml(found.name)}</div>
+        <div><strong>Status:</strong> <span class="status-badge ${badgeClass}">${escapeHtml(found.status)}</span></div>
+        <div><strong>Position:</strong> ${escapeHtml(found.jobTitle)}</div>
+        <div><strong>Submitted:</strong> ${escapeHtml(found.submittedAt)}</div>
+      </div>
+      ${found.reviewNote ? `<p><strong>HR Note:</strong> ${escapeHtml(found.reviewNote)}</p>` : ""}
+    `;
+  });
+}
+
+[searchInput, categoryFilter, campusFilter, statusFilter, savedOnlyFilter].forEach((el) => {
+  if (!el) return;
+  const evt = el.type === "search" || el.type === "text" ? "input" : "change";
+  el.addEventListener(evt, renderVacancies);
+});
+
+const resetAllFilters = () => {
+  if (searchInput) searchInput.value = "";
+  if (categoryFilter) categoryFilter.value = "all";
+  if (campusFilter) campusFilter.value = "all";
+  if (statusFilter) statusFilter.value = "all";
+  if (savedOnlyFilter) savedOnlyFilter.checked = false;
+  renderVacancies();
+};
+
+if (resetFiltersBtn) resetFiltersBtn.addEventListener("click", resetAllFilters);
+if (emptyResetBtn) emptyResetBtn.addEventListener("click", resetAllFilters);
+
+if (adminAppSearch) adminAppSearch.addEventListener("input", renderAdminTables);
+if (adminAppStatusFilter) adminAppStatusFilter.addEventListener("change", renderAdminTables);
+if (adminJobSearch) adminJobSearch.addEventListener("input", renderAdminTables);
+if (adminJobCategoryFilter) adminJobCategoryFilter.addEventListener("change", renderAdminTables);
+
+if (exportCsvBtn) exportCsvBtn.addEventListener("click", exportApplicationsToCSV);
+if (exportVacanciesCsvBtn) exportVacanciesCsvBtn.addEventListener("click", exportVacanciesToCSV);
+
+// --- App Initialization ---
+async function initApp() {
+  initDates();
+  applyLanguage(state.lang);
+  await refreshAllFromDB();
+  syncWorkspaceUI();
+}
+
+document.addEventListener("DOMContentLoaded", initApp);
