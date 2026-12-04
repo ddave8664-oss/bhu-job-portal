@@ -1944,3 +1944,130 @@ function injectApplicationDeleteButtons() {
     true
   );
 })();
+(function attachInstantLoginFix() {
+  async function sha256Hex(str) {
+    const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(str));
+    return Array.from(new Uint8Array(buf))
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+  }
+
+  async function performLogin() {
+    const emailInput = document.getElementById("login-email");
+    const pwInput = document.getElementById("login-password");
+    const errBox = document.getElementById("login-error");
+
+    const email = (emailInput ? emailInput.value : "").trim().toLowerCase();
+    const password = pwInput ? pwInput.value : "";
+
+    if (errBox) {
+      errBox.textContent = "Invalid email or password. Please try again.";
+      errBox.classList.add("hidden");
+    }
+
+    if (!email || !password) {
+      if (errBox) errBox.classList.remove("hidden");
+      return;
+    }
+
+    const client =
+      typeof supabaseClient !== "undefined" && supabaseClient
+        ? supabaseClient
+        : window.supabase && typeof SUPABASE_URL !== "undefined" && typeof SUPABASE_ANON_KEY !== "undefined"
+        ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
+        : null;
+
+    if (!client) {
+      if (errBox) {
+        errBox.textContent = "Database connection is not ready. Please refresh the page.";
+        errBox.classList.remove("hidden");
+      }
+      return;
+    }
+
+    const hashed = await sha256Hex(password);
+    const { data: profile, error } = await client
+      .from("profiles")
+      .select("*")
+      .ilike("email", email)
+      .maybeSingle();
+
+    if (error || !profile) {
+      if (errBox) errBox.classList.remove("hidden");
+      return;
+    }
+
+    const matches = profile.password === hashed || profile.password === password;
+    if (!matches) {
+      if (errBox) errBox.classList.remove("hidden");
+      return;
+    }
+
+    if (profile.password === password && profile.password !== hashed) {
+      await client.from("profiles").update({ password: hashed }).eq("id", profile.id);
+    }
+
+    const sessionData = {
+      id: profile.id,
+      name: profile.full_name || profile.name || profile.email,
+      email: profile.email,
+      phone: profile.phone || "",
+      role: (profile.role || "applicant").toLowerCase()
+    };
+
+    if (typeof state !== "undefined") {
+      state.session = sessionData;
+      state.previewPublicInAdmin = false;
+    }
+
+    try {
+      const key = typeof STORAGE_KEYS !== "undefined" && STORAGE_KEYS.SESSION ? STORAGE_KEYS.SESSION : "bhu_portal_session_v4";
+      localStorage.setItem(key, JSON.stringify(sessionData));
+    } catch (_) {}
+
+    const modal = document.getElementById("login-modal");
+    if (modal) modal.classList.add("hidden");
+
+    if (typeof refreshAllFromDB === "function") {
+      await refreshAllFromDB();
+    }
+    if (typeof syncWorkspaceUI === "function") {
+      syncWorkspaceUI();
+    } else {
+      const roleBadge = document.getElementById("role-badge");
+      if (roleBadge) {
+        roleBadge.textContent = sessionData.role === "admin" ? "HR / Admin Role" : "Applicant Role";
+      }
+      if (sessionData.role === "applicant") {
+        document.getElementById("user-dashboard")?.classList.remove("hidden");
+        const nameEl = document.getElementById("user-dash-name");
+        if (nameEl) nameEl.textContent = sessionData.name;
+      }
+    }
+  }
+
+  document.addEventListener(
+    "submit",
+    (e) => {
+      if (e.target && e.target.id === "login-form") {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        performLogin();
+      }
+    },
+    true
+  );
+
+  document.addEventListener(
+    "click",
+    (e) => {
+      const btn = e.target.closest("#login-form button[type='submit']");
+      if (btn) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        performLogin();
+      }
+    },
+    true
+  );
+})();
