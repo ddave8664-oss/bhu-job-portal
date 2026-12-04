@@ -199,6 +199,9 @@
         </div>
         <div class="toolbar-actions">
           <a href="#vacancies" class="btn btn-primary">Browse Open Vacancies</a>
+          <button type="button" class="btn btn-outline btn-sm" id="open-applicant-security-btn">Change Password</button>
+        </div>
+          <a href="#vacancies" class="btn btn-primary">Browse Open Vacancies</a>
         </div>
       </div>
 
@@ -800,5 +803,37 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="script.js"></script>
+<!-- Applicant Password Change Modal -->
+  <div class="modal-backdrop hidden" id="applicant-security-modal" role="dialog" aria-modal="true" aria-labelledby="app-sec-title">
+    <div class="modal-card modal-sm">
+      <div class="modal-header">
+        <div>
+          <span class="ref-tag">Applicant Account Security</span>
+          <h2 id="app-sec-title">Change Password</h2>
+        </div>
+        <button type="button" class="modal-close" data-close-modal="applicant-security-modal" aria-label="Close modal">&times;</button>
+      </div>
+      <form id="applicant-security-form" class="modal-body" autocomplete="off">
+        <div class="form-group">
+          <label for="applicant-current-password">Current Password *</label>
+          <input type="password" id="applicant-current-password" required placeholder="Enter current password" />
+        </div>
+        <div class="form-group">
+          <label for="applicant-new-password">New Password (min 6 chars) *</label>
+          <input type="password" id="applicant-new-password" minlength="6" required placeholder="Enter new password" />
+        </div>
+        <div class="form-group">
+          <label for="applicant-confirm-password">Confirm New Password *</label>
+          <input type="password" id="applicant-confirm-password" minlength="6" required placeholder="Re-enter new password" />
+        </div>
+        <p class="error-text hidden" id="applicant-sec-error"></p>
+        <p class="success-text hidden" id="applicant-sec-success">Password updated successfully.</p>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" data-close-modal="applicant-security-modal">Close</button>
+          <button type="submit" class="btn btn-primary">Update Password</button>
+        </div>
+      </form>
+    </div>
+  </div>
 </body>
 </html>

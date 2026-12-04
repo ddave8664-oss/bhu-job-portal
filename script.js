@@ -1774,3 +1774,85 @@ function injectApplicationDeleteButtons() {
   const observer = new MutationObserver(() => injectApplicationDeleteButtons());
   observer.observe(tbody, { childList: true, subtree: true });
 })();
+(function initApplicantPasswordChange() {
+  const openBtn = document.getElementById("open-applicant-security-btn");
+  const modalEl = document.getElementById("applicant-security-modal");
+  const formEl = document.getElementById("applicant-security-form");
+  const errEl = document.getElementById("applicant-sec-error");
+  const okEl = document.getElementById("applicant-sec-success");
+
+  if (!openBtn || !modalEl || !formEl) return;
+
+  openBtn.addEventListener("click", () => {
+    if (errEl) {
+      errEl.textContent = "";
+      errEl.classList.add("hidden");
+    }
+    if (okEl) okEl.classList.add("hidden");
+    formEl.reset();
+    showModal(modalEl);
+  });
+
+  formEl.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!isApplicantLoggedIn()) return;
+
+    const currentPw = document.getElementById("applicant-current-pw").value;
+    const newPw = document.getElementById("applicant-new-pw").value;
+    const confirmPw = document.getElementById("applicant-confirm-pw").value;
+
+    if (errEl) {
+      errEl.textContent = "";
+      errEl.classList.add("hidden");
+    }
+    if (okEl) okEl.classList.add("hidden");
+
+    if (newPw.length < 6) {
+      if (errEl) {
+        errEl.textContent = "New password must be at least 6 characters.";
+        errEl.classList.remove("hidden");
+      }
+      return;
+    }
+
+    if (newPw !== confirmPw) {
+      if (errEl) {
+        errEl.textContent = "New passwords do not match.";
+        errEl.classList.remove("hidden");
+      }
+      return;
+    }
+
+    if (typeof supabaseClient !== "undefined" && supabaseClient) {
+      const { data: profile, error: fetchErr } = await supabaseClient
+        .from("profiles")
+        .select("password")
+        .ilike("email", state.session.email)
+        .maybeSingle();
+
+      if (fetchErr || !profile || profile.password !== currentPw) {
+        if (errEl) {
+          errEl.textContent = "Current password is incorrect.";
+          errEl.classList.remove("hidden");
+        }
+        return;
+      }
+
+      const { error: updErr } = await supabaseClient
+        .from("profiles")
+        .update({ password: newPw })
+        .ilike("email", state.session.email);
+
+      if (updErr) {
+        if (errEl) {
+          errEl.textContent = "Failed to update password: " + updErr.message;
+          errEl.classList.remove("hidden");
+        }
+        return;
+      }
+    }
+
+    if (okEl) okEl.classList.remove("hidden");
+    formEl.reset();
+  });
+})();
