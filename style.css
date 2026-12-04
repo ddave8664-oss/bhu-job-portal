@@ -1400,7 +1400,7 @@ body {
 }
 @media (max-width: 768px) {
   .workspace-section {
-    padding: 1.1rem 0 1.8rem;
+    padding: 1rem 0 1.6rem;
   }
 
   .dashboard-banner {
@@ -1430,37 +1430,38 @@ body {
     grid-template-columns: 1fr;
   }
 
-  .data-table {
-    min-width: 680px;
-    table-layout: auto;
+  .table-wrap .data-table {
+    table-layout: auto !important;
+    width: max-content !important;
+    min-width: 720px !important;
     font-size: 0.82rem;
   }
 
-  .data-table th,
-  .data-table td {
-    padding: 0.55rem 0.65rem;
-    white-space: nowrap;
+  .table-wrap .data-table th,
+  .table-wrap .data-table td {
+    padding: 0.55rem 0.65rem !important;
+    white-space: nowrap !important;
+    word-break: normal !important;
+    word-wrap: normal !important;
+    overflow-wrap: normal !important;
   }
 
-  .data-table td strong,
-  .data-table td small,
-  .data-table td span {
-    white-space: normal;
+  .table-wrap .data-table td strong,
+  .table-wrap .data-table td small,
+  .table-wrap .data-table td span {
+    white-space: nowrap !important;
   }
 
-  .action-group {
-    flex-direction: row;
-    flex-wrap: nowrap;
+  .table-wrap .data-table .action-group {
+    display: flex !important;
+    flex-direction: row !important;
+    flex-wrap: nowrap !important;
     gap: 0.35rem;
   }
 
-  .action-group .btn {
-    padding: 0.35rem 0.55rem;
-    font-size: 0.78rem;
-    white-space: nowrap;
-  }
-
-  .status-badge {
-    white-space: nowrap;
+  .table-wrap .data-table .action-group .btn,
+  .table-wrap .data-table .status-badge {
+    white-space: nowrap !important;
+    width: auto !important;
   }
 }
