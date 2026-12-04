@@ -2071,3 +2071,145 @@ function injectApplicationDeleteButtons() {
     true
   );
 })();
+(function attachApplicantSecurityFix() {
+  async function hashSha256(text) {
+    const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+    return Array.from(new Uint8Array(buf))
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+  }
+
+  function getDbClient() {
+    if (typeof supabaseClient !== "undefined" && supabaseClient) return supabaseClient;
+    if (window.supabase && typeof SUPABASE_URL !== "undefined" && typeof SUPABASE_ANON_KEY !== "undefined") {
+      return window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    }
+    return null;
+  }
+
+  function getCurrentApplicantEmail() {
+    if (typeof state !== "undefined" && state.session && state.session.email) {
+      return state.session.email.trim().toLowerCase();
+    }
+    try {
+      const keys = ["bhu_portal_session_v4", "bhu_session"];
+      for (const k of keys) {
+        const raw = localStorage.getItem(k);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && parsed.email) return String(parsed.email).trim().toLowerCase();
+        }
+      }
+    } catch (_) {}
+    return "";
+  }
+
+  document.addEventListener(
+    "click",
+    (e) => {
+      const btn = e.target.closest("#open-applicant-security-btn");
+      if (!btn) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+
+      const modal = document.getElementById("applicant-security-modal");
+      const form = document.getElementById("applicant-security-form");
+      const errEl = document.getElementById("applicant-sec-error");
+      const okEl = document.getElementById("applicant-sec-success");
+
+      if (errEl) {
+        errEl.textContent = "";
+        errEl.classList.add("hidden");
+      }
+      if (okEl) okEl.classList.add("hidden");
+      if (form) form.reset();
+
+      if (modal) {
+        modal.classList.remove("hidden");
+        modal.style.display = "grid";
+      }
+    },
+    true
+  );
+
+  document.addEventListener(
+    "submit",
+    async (e) => {
+      if (!e.target || e.target.id !== "applicant-security-form") return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+
+      const errEl = document.getElementById("applicant-sec-error");
+      const okEl = document.getElementById("applicant-sec-success");
+      const currentPw = document.getElementById("applicant-current-password")?.value || "";
+      const newPw = document.getElementById("applicant-new-password")?.value || "";
+      const confirmPw = document.getElementById("applicant-confirm-password")?.value || "";
+
+      if (errEl) {
+        errEl.textContent = "";
+        errEl.classList.add("hidden");
+      }
+      if (okEl) okEl.classList.add("hidden");
+
+      if (newPw.length < 6) {
+        if (errEl) {
+          errEl.textContent = "New password must be at least 6 characters.";
+          errEl.classList.remove("hidden");
+        }
+        return;
+      }
+
+      if (newPw !== confirmPw) {
+        if (errEl) {
+          errEl.textContent = "New passwords do not match.";
+          errEl.classList.remove("hidden");
+        }
+        return;
+      }
+
+      const email = getCurrentApplicantEmail();
+      const db = getDbClient();
+      if (!email || !db) {
+        if (errEl) {
+          errEl.textContent = "Session or database connection not found.";
+          errEl.classList.remove("hidden");
+        }
+        return;
+      }
+
+      const currentHash = await hashSha256(currentPw);
+      const newHash = await hashSha256(newPw);
+
+      const { data: profile, error } = await db
+        .from("profiles")
+        .select("id, password")
+        .ilike("email", email)
+        .maybeSingle();
+
+      if (error || !profile || (profile.password !== currentHash && profile.password !== currentPw)) {
+        if (errEl) {
+          errEl.textContent = "Current password is incorrect.";
+          errEl.classList.remove("hidden");
+        }
+        return;
+      }
+
+      const { error: updError } = await db
+        .from("profiles")
+        .update({ password: newHash })
+        .eq("id", profile.id);
+
+      if (updError) {
+        if (errEl) {
+          errEl.textContent = "Failed to update password: " + updError.message;
+          errEl.classList.remove("hidden");
+        }
+        return;
+      }
+
+      if (okEl) okEl.classList.remove("hidden");
+      e.target.reset();
+    },
+    true
+  );
+})();
