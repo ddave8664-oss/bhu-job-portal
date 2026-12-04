@@ -1856,3 +1856,91 @@ function injectApplicationDeleteButtons() {
     formEl.reset();
   });
 })();
+(function fixDirectRoleLogin() {
+  const form = document.getElementById("login-form");
+  if (!form) return;
+
+  form.addEventListener(
+    "submit",
+    async (e) => {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+
+      const emailEl = document.getElementById("login-email");
+      const pwEl = document.getElementById("login-password");
+      const errEl = document.getElementById("login-error");
+
+      const cleanEmail = (emailEl ? emailEl.value : "").trim().toLowerCase();
+      const rawPw = pwEl ? pwEl.value : "";
+
+      if (errEl) {
+        errEl.classList.add("hidden");
+      }
+
+      if (!cleanEmail || !rawPw || typeof supabaseClient === "undefined" || !supabaseClient) {
+        if (errEl) errEl.classList.remove("hidden");
+        return;
+      }
+
+      const enc = new TextEncoder();
+      const buf = await crypto.subtle.digest("SHA-256", enc.encode(rawPw));
+      const hashedPw = Array.from(new Uint8Array(buf))
+        .map((b) => b.toString(16).padStart(2, "0"))
+        .join("");
+
+      const { data: profile, error } = await supabaseClient
+        .from("profiles")
+        .select("*")
+        .ilike("email", cleanEmail)
+        .maybeSingle();
+
+      if (error || !profile) {
+        if (errEl) errEl.classList.remove("hidden");
+        return;
+      }
+
+      const validPw = profile.password === hashedPw || profile.password === rawPw;
+      if (!validPw) {
+        if (errEl) errEl.classList.remove("hidden");
+        return;
+      }
+
+      if (profile.password === rawPw && profile.password !== hashedPw) {
+        await supabaseClient
+          .from("profiles")
+          .update({ password: hashedPw })
+          .eq("id", profile.id);
+      }
+
+      const resolvedName = profile.full_name || profile.name || profile.email;
+      const resolvedRole = (profile.role || "applicant").toLowerCase();
+
+      state.session = {
+        id: profile.id,
+        name: resolvedName,
+        email: profile.email,
+        phone: profile.phone || "",
+        role: resolvedRole
+      };
+      state.previewPublicInAdmin = false;
+
+      if (typeof saveToStorage === "function" && typeof STORAGE_KEYS !== "undefined") {
+        saveToStorage(STORAGE_KEYS.SESSION, state.session);
+      }
+
+      if (typeof hideModal === "function" && typeof loginModal !== "undefined") {
+        hideModal(loginModal);
+      } else {
+        document.getElementById("login-modal")?.classList.add("hidden");
+      }
+
+      if (typeof refreshAllFromDB === "function") {
+        await refreshAllFromDB();
+      }
+      if (typeof syncWorkspaceUI === "function") {
+        syncWorkspaceUI();
+      }
+    },
+    true
+  );
+})();
