@@ -2213,3 +2213,210 @@ function injectApplicationDeleteButtons() {
     true
   );
 })();
+(function ensureApplicantPasswordModalWorks() {
+  function createModalIfMissing() {
+    if (document.getElementById("applicant-security-modal")) return;
+
+    const wrap = document.createElement("div");
+    wrap.className = "modal-backdrop hidden";
+    wrap.id = "applicant-security-modal";
+    wrap.setAttribute("role", "dialog");
+    wrap.setAttribute("aria-modal", "true");
+    wrap.setAttribute("aria-labelledby", "app-sec-title");
+
+    wrap.innerHTML = `
+      <div class="modal-card modal-sm">
+        <div class="modal-header">
+          <div>
+            <span class="ref-tag">Applicant Account Security</span>
+            <h2 id="app-sec-title">Change Password</h2>
+          </div>
+          <button type="button" class="modal-close" id="close-applicant-security-modal" aria-label="Close modal">&times;</button>
+        </div>
+        <form id="applicant-security-form" class="modal-body" autocomplete="off">
+          <div class="form-group">
+            <label for="applicant-current-password">Current Password *</label>
+            <input type="password" id="applicant-current-password" required placeholder="Enter current password" />
+          </div>
+          <div class="form-group">
+            <label for="applicant-new-password">New Password (min 6 chars) *</label>
+            <input type="password" id="applicant-new-password" minlength="6" required placeholder="Enter new password" />
+          </div>
+          <div class="form-group">
+            <label for="applicant-confirm-password">Confirm New Password *</label>
+            <input type="password" id="applicant-confirm-password" minlength="6" required placeholder="Re-enter new password" />
+          </div>
+          <p class="error-text hidden" id="applicant-sec-error"></p>
+          <p class="success-text hidden" id="applicant-sec-success">Password updated successfully.</p>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-outline" id="cancel-applicant-security-modal">Close</button>
+            <button type="submit" class="btn btn-primary">Update Password</button>
+          </div>
+        </form>
+      </div>
+    `;
+
+    document.body.appendChild(wrap);
+  }
+
+  async function sha256(plain) {
+    const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(plain));
+    return Array.from(new Uint8Array(buf))
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+  }
+
+  function getClient() {
+    if (typeof supabaseClient !== "undefined" && supabaseClient) return supabaseClient;
+    if (window.supabase && typeof SUPABASE_URL !== "undefined" && typeof SUPABASE_ANON_KEY !== "undefined") {
+      return window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    }
+    return null;
+  }
+
+  function getUserEmail() {
+    if (typeof state !== "undefined" && state.session && state.session.email) {
+      return String(state.session.email).trim().toLowerCase();
+    }
+    for (const key of ["bhu_portal_session_v4", "bhu_session"]) {
+      try {
+        const val = JSON.parse(localStorage.getItem(key) || "null");
+        if (val && val.email) return String(val.email).trim().toLowerCase();
+      } catch (_) {}
+    }
+    return "";
+  }
+
+  function openModal() {
+    createModalIfMissing();
+    const modal = document.getElementById("applicant-security-modal");
+    const form = document.getElementById("applicant-security-form");
+    const errEl = document.getElementById("applicant-sec-error");
+    const okEl = document.getElementById("applicant-sec-success");
+
+    if (errEl) {
+      errEl.textContent = "";
+      errEl.classList.add("hidden");
+    }
+    if (okEl) okEl.classList.add("hidden");
+    if (form) form.reset();
+
+    if (modal) {
+      modal.classList.remove("hidden");
+      modal.style.display = "grid";
+      modal.style.zIndex = "9999";
+    }
+  }
+
+  function closeModal() {
+    const modal = document.getElementById("applicant-security-modal");
+    if (modal) {
+      modal.classList.add("hidden");
+      modal.style.display = "none";
+    }
+  }
+
+  document.addEventListener(
+    "click",
+    (e) => {
+      if (e.target.closest("#open-applicant-security-btn")) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        openModal();
+        return;
+      }
+
+      if (
+        e.target.closest("#close-applicant-security-modal") ||
+        e.target.closest("#cancel-applicant-security-modal") ||
+        e.target.closest("[data-close-modal='applicant-security-modal']")
+      ) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        closeModal();
+      }
+    },
+    true
+  );
+
+  document.addEventListener(
+    "submit",
+    async (e) => {
+      if (!e.target || e.target.id !== "applicant-security-form") return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+
+      const errEl = document.getElementById("applicant-sec-error");
+      const okEl = document.getElementById("applicant-sec-success");
+      const curPw = document.getElementById("applicant-current-password")?.value || "";
+      const newPw = document.getElementById("applicant-new-password")?.value || "";
+      const confPw = document.getElementById("applicant-confirm-password")?.value || "";
+
+      if (errEl) {
+        errEl.textContent = "";
+        errEl.classList.add("hidden");
+      }
+      if (okEl) okEl.classList.add("hidden");
+
+      if (newPw.length < 6) {
+        if (errEl) {
+          errEl.textContent = "New password must be at least 6 characters.";
+          errEl.classList.remove("hidden");
+        }
+        return;
+      }
+
+      if (newPw !== confPw) {
+        if (errEl) {
+          errEl.textContent = "New passwords do not match.";
+          errEl.classList.remove("hidden");
+        }
+        return;
+      }
+
+      const email = getUserEmail();
+      const db = getClient();
+      if (!email || !db) {
+        if (errEl) {
+          errEl.textContent = "Session or database connection is missing.";
+          errEl.classList.remove("hidden");
+        }
+        return;
+      }
+
+      const curHash = await sha256(curPw);
+      const newHash = await sha256(newPw);
+
+      const { data: row, error } = await db
+        .from("profiles")
+        .select("id, password")
+        .ilike("email", email)
+        .maybeSingle();
+
+      if (error || !row || (row.password !== curHash && row.password !== curPw)) {
+        if (errEl) {
+          errEl.textContent = "Current password is incorrect.";
+          errEl.classList.remove("hidden");
+        }
+        return;
+      }
+
+      const { error: updErr } = await db
+        .from("profiles")
+        .update({ password: newHash })
+        .eq("id", row.id);
+
+      if (updErr) {
+        if (errEl) {
+          errEl.textContent = "Failed to update password: " + updErr.message;
+          errEl.classList.remove("hidden");
+        }
+        return;
+      }
+
+      if (okEl) okEl.classList.remove("hidden");
+      e.target.reset();
+    },
+    true
+  );
+})();
