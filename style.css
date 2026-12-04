@@ -1398,3 +1398,69 @@ body {
   border-color: rgba(11, 79, 58, 0.35);
   color: var(--primary);
 }
+@media (max-width: 768px) {
+  .workspace-section {
+    padding: 1.1rem 0 1.8rem;
+  }
+
+  .dashboard-banner {
+    padding: 1rem;
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .toolbar-actions {
+    width: 100%;
+  }
+
+  .toolbar-actions .btn {
+    flex: 1 1 auto;
+  }
+
+  .kpi-grid {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 0.65rem;
+  }
+
+  .kpi-card strong {
+    font-size: 1.3rem;
+  }
+
+  .pipeline-filter-row {
+    grid-template-columns: 1fr;
+  }
+
+  .data-table {
+    min-width: 680px;
+    table-layout: auto;
+    font-size: 0.82rem;
+  }
+
+  .data-table th,
+  .data-table td {
+    padding: 0.55rem 0.65rem;
+    white-space: nowrap;
+  }
+
+  .data-table td strong,
+  .data-table td small,
+  .data-table td span {
+    white-space: normal;
+  }
+
+  .action-group {
+    flex-direction: row;
+    flex-wrap: nowrap;
+    gap: 0.35rem;
+  }
+
+  .action-group .btn {
+    padding: 0.35rem 0.55rem;
+    font-size: 0.78rem;
+    white-space: nowrap;
+  }
+
+  .status-badge {
+    white-space: nowrap;
+  }
+}
