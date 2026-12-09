@@ -76,20 +76,25 @@
 
       <!-- Guest / Applicant Navigation -->
       <nav class="main-nav" id="user-nav" aria-label="Applicant Navigation">
-        <a href="#vacancies" class="nav-link" data-i18n="navVacancies">Vacancies</a>
-        <button type="button" class="nav-link-btn hidden" id="nav-my-dashboard-btn">My Dashboard</button>
-        <a href="#guidelines" class="nav-link" data-i18n="navGuidelines">Guidelines</a>
+  <a href="#vacancies" class="nav-link" data-i18n="navVacancies">Vacancies</a>
+  <button type="button" class="nav-link-btn hidden" id="nav-my-dashboard-btn">My Dashboard</button>
+  <a href="#guidelines" class="nav-link" data-i18n="navGuidelines">Guidelines</a>
+  <a href="#contact" class="nav-link">HR Contact</a>
+  <button type="button" class="btn btn-outline btn-sm" id="nav-track-btn">Track Application</button>
+  <button type="button" class="btn btn-outline btn-sm" id="nav-saved-btn">
+    Saved (<span id="nav-saved-count">0</span>)
+  </button>
 
-        <div id="guest-auth-actions" class="auth-actions">
-          <button type="button" class="btn btn-outline btn-sm" id="open-login-btn">Sign In</button>
-          <button type="button" class="btn btn-primary btn-sm" id="open-signup-btn">Create Account</button>
-        </div>
+  <div id="guest-auth-actions" class="auth-actions">
+    <button type="button" class="btn btn-outline btn-sm" id="open-login-btn">Sign In</button>
+    <button type="button" class="btn btn-primary btn-sm" id="open-signup-btn">Create Account</button>
+  </div>
 
-        <div id="user-session-actions" class="auth-actions hidden">
-          <span class="session-user-name" id="header-user-name"></span>
-          <button type="button" class="btn btn-danger-outline btn-sm" id="user-logout-btn">Sign Out</button>
-        </div>
-      </nav>
+  <div id="user-session-actions" class="auth-actions hidden">
+    <span class="session-user-name" id="header-user-name"></span>
+    <button type="button" class="btn btn-danger-outline btn-sm" id="user-logout-btn">Sign Out</button>
+  </div>
+</nav>
 
       <!-- Admin Navigation -->
       <nav class="main-nav hidden" id="admin-nav" aria-label="Admin Navigation">
