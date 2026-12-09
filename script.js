@@ -3862,3 +3862,160 @@ function injectApplicationDeleteButtons() {
 
   setInterval(addDirectInboxToApplicantDashboard, 700);
 })();
+(function attachRealPhoneSmsGateway() {
+  const SMS_ENDPOINT_KEY = "bhu_real_sms_gateway_url_v1";
+  const SMS_API_KEY_STORAGE = "bhu_real_sms_api_key_v1";
+
+  function formatPhoneInternational(raw) {
+    const cleaned = String(raw || "").replace(/[^\d+]/g, "").trim();
+    if (/^0[79]\d{8}$/.test(cleaned)) {
+      return "+251" + cleaned.slice(1);
+    }
+    if (/^251[79]\d{8}$/.test(cleaned)) {
+      return "+" + cleaned;
+    }
+    return cleaned;
+  }
+
+  function ensureRealSmsControls() {
+    const form = document.getElementById("hr-sms-form");
+    if (!form || document.getElementById("hr-send-real-sms-btn")) return;
+
+    const statusBox = document.createElement("div");
+    statusBox.id = "hr-real-sms-status";
+    statusBox.style.cssText =
+      "margin-top:8px; font-size:0.82rem; font-weight:600; display:none;";
+
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.id = "hr-send-real-sms-btn";
+    btn.className = "btn btn-primary btn-sm";
+    btn.textContent = "Send Real SMS";
+
+    const footer = form.querySelector(".modal-footer");
+    if (footer) {
+      footer.appendChild(btn);
+      footer.parentElement.insertBefore(statusBox, footer);
+    }
+  }
+
+  function showRealSmsStatus(text, isError) {
+    const box = document.getElementById("hr-real-sms-status");
+    if (!box) return;
+    box.style.display = "block";
+    box.style.color = isError ? "#b91c1c" : "#047857";
+    box.textContent = text;
+  }
+
+  document.addEventListener("click", async (e) => {
+    const btn = e.target.closest("#hr-send-real-sms-btn");
+    if (!btn) return;
+
+    e.preventDefault();
+    e.stopImmediatePropagation();
+
+    const tId = document.getElementById("hr-sms-tid")?.value || "";
+    const phone = formatPhoneInternational(document.getElementById("hr-sms-phone")?.value || "");
+    const message = (document.getElementById("hr-sms-text")?.value || "").trim();
+
+    if (!phone) {
+      showRealSmsStatus("እባክዎ ትክክለኛ የአመልካች ስልክ ቁጥር ያስገቡ።", true);
+      return;
+    }
+    if (!message) {
+      showRealSmsStatus("እባክዎ የሚላከውን መልዕክት ያስገቡ።", true);
+      return;
+    }
+
+    // Save to portal history first
+    try {
+      const map = JSON.parse(localStorage.getItem("bhu_hr_applicant_messages_v1") || "{}");
+      map[tId] = { phone, message, sentAt: new Date().toLocaleString() };
+      localStorage.setItem("bhu_hr_applicant_messages_v1", JSON.stringify(map));
+    } catch (_) {}
+
+    let endpoint = (window.BHU_SMS_GATEWAY_URL || localStorage.getItem(SMS_ENDPOINT_KEY) || "").trim();
+    if (!endpoint) {
+      const entered = window.prompt(
+        "የ SMS Gateway / Webhook URL ያስገቡ (ለምሳሌ https://your-backend.onrender.com/api/send-sms):"
+      );
+      if (!entered) {
+        showRealSmsStatus("SMS Gateway URL ስላልተሰጠ በፖርታሉ ብቻ ተቀምጧል።", true);
+        return;
+      }
+      endpoint = entered.trim();
+      try {
+        localStorage.setItem(SMS_ENDPOINT_KEY, endpoint);
+      } catch (_) {}
+    }
+
+    const apiKey = (window.BHU_SMS_API_KEY || localStorage.getItem(SMS_API_KEY_STORAGE) || "").trim();
+
+    btn.disabled = true;
+    btn.textContent = "Sending...";
+    showRealSmsStatus("መልዕክቱ ወደ " + phone + " በ SMS በመላክ ላይ ነው...", false);
+
+    try {
+      const headers = { "Content-Type": "application/json" };
+      if (apiKey) {
+        headers["Authorization"] = "Bearer " + apiKey;
+      }
+
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          trackingId: tId,
+          to: phone,
+          phone,
+          message,
+          sender: "BHU-HR"
+        })
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.ok === false) {
+        throw new Error(data.error || "SMS gateway returned status " + res.status);
+      }
+
+      showRealSmsStatus("SMS በተሳካ ሁኔታ ወደ " + phone + " ተልኳል።", false);
+    } catch (err) {
+      showRealSmsStatus(
+        "SMS መላክ አልተቻለም (" + (err?.message || "Network error") + ")። Backend SMS endpoint መስራቱን ያረጋግጡ።",
+        true
+      );
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Send Real SMS";
+    }
+  }, true);
+
+  setInterval(ensureRealSmsControls, 600);
+})();
+// POST /api/send-sms (Node.js + Express example)
+app.post("/api/send-sms", async (req, res) => {
+  try {
+    const { to, phone, message, trackingId } = req.body || {};
+    const recipient = String(to || phone || "").trim();
+    const text = String(message || "").trim();
+
+    if (!recipient || !text) {
+      return res.status(400).json({ ok: false, error: "Phone and message are required" });
+    }
+
+    // Example: Forward to your SMS provider API using secret key from environment variable
+    // const response = await fetch("https://api.afromessage.com/api/send", {
+    //   method: "POST",
+    //   headers: {
+    //     "Content-Type": "application/json",
+    //     Authorization: `Bearer ${process.env.SMS_API_KEY}`
+    //   },
+    //   body: JSON.stringify({ to: recipient, message: text })
+    // });
+
+    console.log("SMS queued:", { trackingId, recipient, text });
+    return res.json({ ok: true, to: recipient });
+  } catch (err) {
+    return res.status(500).json({ ok: false, error: err.message });
+  }
+});
