@@ -3571,17 +3571,48 @@ function injectApplicationDeleteButtons() {
     document.body.appendChild(modal);
   }
 
-  function updateSmsHref() {
-    const phone = cleanPhone(document.getElementById("hr-sms-phone")?.value || "");
-    const text = document.getElementById("hr-sms-text")?.value || "";
-    const link = document.getElementById("hr-sms-launch-link");
-    if (!link) return;
-    if (!phone) {
-      link.href = "sms:?body=" + encodeURIComponent(text);
-    } else {
-      link.href = "sms:" + phone + "?body=" + encodeURIComponent(text);
-    }
+  function toEtInternationalPhone(raw) {
+  const digitsAndPlus = String(raw || "").replace(/[^\d+]/g, "").trim();
+  if (!digitsAndPlus) return "";
+  if (/^\+251[79]\d{8}$/.test(digitsAndPlus)) return digitsAndPlus;
+  if (/^251[79]\d{8}$/.test(digitsAndPlus)) return "+" + digitsAndPlus;
+  if (/^0[79]\d{8}$/.test(digitsAndPlus)) return "+251" + digitsAndPlus.slice(1);
+  if (/^[79]\d{8}$/.test(digitsAndPlus)) return "+251" + digitsAndPlus;
+  return digitsAndPlus;
+}
+
+function toEtInternationalPhone(raw) {
+  const digitsAndPlus = String(raw || "").replace(/[^\d+]/g, "").trim();
+  if (!digitsAndPlus) return "";
+  if (/^\+251[79]\d{8}$/.test(digitsAndPlus)) return digitsAndPlus;
+  if (/^251[79]\d{8}$/.test(digitsAndPlus)) return "+" + digitsAndPlus;
+  if (/^0[79]\d{8}$/.test(digitsAndPlus)) return "+251" + digitsAndPlus.slice(1);
+  if (/^[79]\d{8}$/.test(digitsAndPlus)) return "+251" + digitsAndPlus;
+  return digitsAndPlus;
+}
+
+
+function toEtInternationalPhone(raw) {
+  const digitsAndPlus = String(raw || "").replace(/[^\d+]/g, "").trim();
+  if (!digitsAndPlus) return "";
+  if (/^\+251[79]\d{8}$/.test(digitsAndPlus)) return digitsAndPlus;
+  if (/^251[79]\d{8}$/.test(digitsAndPlus)) return "+" + digitsAndPlus;
+  if (/^0[79]\d{8}$/.test(digitsAndPlus)) return "+251" + digitsAndPlus.slice(1);
+  if (/^[79]\d{8}$/.test(digitsAndPlus)) return "+251" + digitsAndPlus;
+  return digitsAndPlus;
+}
+
+function updateSmsHref() {
+  const phone = toEtInternationalPhone(document.getElementById("hr-sms-phone")?.value || "");
+  const text = document.getElementById("hr-sms-text")?.value || "";
+  const link = document.getElementById("hr-sms-launch-link");
+  if (!link) return;
+  if (!phone) {
+    link.href = "sms:?body=" + encodeURIComponent(text);
+  } else {
+    link.href = "sms:" + phone + "?body=" + encodeURIComponent(text);
   }
+}
 
   function addMessageButtonsToAdminRows() {
     const tbody = document.getElementById("admin-apps-tbody");
