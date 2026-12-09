@@ -1465,3 +1465,7 @@ body {
     width: auto !important;
   }
 }
+#login-modal .modal-footer button[type="submit"],
+.modal-footer .btn {
+  white-space: nowrap;
+}
