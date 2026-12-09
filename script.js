@@ -3707,3 +3707,36 @@ function injectApplicationDeleteButtons() {
     showMessagesInApplicantDashboard();
   }, 600);
 })();
+(function autoSaveBeforePhoneSms() {
+  document.addEventListener(
+    "click",
+    (e) => {
+      const link = e.target.closest("#hr-sms-launch-link");
+      if (!link) return;
+
+      const tId = document.getElementById("hr-sms-tid")?.value || "";
+      const phone = String(document.getElementById("hr-sms-phone")?.value || "")
+        .replace(/[^\d+]/g, "")
+        .trim();
+      const message = (document.getElementById("hr-sms-text")?.value || "").trim();
+
+      if (tId && message) {
+        try {
+          const map = JSON.parse(localStorage.getItem("bhu_hr_applicant_messages_v1") || "{}");
+          map[tId] = {
+            phone,
+            message,
+            sentAt: new Date().toLocaleString()
+          };
+          localStorage.setItem("bhu_hr_applicant_messages_v1", JSON.stringify(map));
+          document.getElementById("hr-sms-saved")?.classList.remove("hidden");
+        } catch (_) {}
+      }
+
+      link.href = phone
+        ? "sms:" + phone + "?body=" + encodeURIComponent(message)
+        : "sms:?body=" + encodeURIComponent(message);
+    },
+    true
+  );
+})();
