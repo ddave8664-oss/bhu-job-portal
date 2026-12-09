@@ -1517,3 +1517,27 @@ body {
     flex-wrap: wrap !important;
   }
 }
+.header-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.brand {
+  flex-shrink: 0;
+}
+
+.main-nav {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 12px;
+}
+
+.main-nav .nav-link,
+.main-nav .nav-link-btn,
+.main-nav .btn {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
