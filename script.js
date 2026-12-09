@@ -2420,3 +2420,423 @@ function injectApplicationDeleteButtons() {
     true
   );
 })();
+(function attachAllPortalEnhancements() {
+  const ENH_KEYS = {
+    PROFILE_PREF: "bhu_applicant_profile_pref_v1",
+    SAVED_FALLBACK: "bhu_saved_jobs_fallback_v1"
+  };
+
+  const EXTRA_I18N = {
+    en: {
+      portalSubtitle: "Official Job Vacancy & Recruitment Portal",
+      navVacancies: "Vacancies",
+      navGuidelines: "Guidelines",
+      heroBadge: "Merit-Based • Transparent • Equal Opportunity",
+      heroTitle: "Build Your Academic & Administrative Career at Bule Hora University",
+      heroDesc: "Explore open faculty, research, clinical, and administrative positions across Bule Hora University campuses. Create an applicant account to apply and monitor your recruitment progress.",
+      browseBtn: "Browse Open Positions",
+      snapshotTitle: "Current Recruitment Snapshot",
+      activeLabel: "Active",
+      statOpen: "Open Positions",
+      statAcademic: "Academic Roles",
+      statAdmin: "Non-Academic Roles",
+      statApps: "Applications Sent",
+      vacanciesHeading: "Open Job Vacancies",
+      vacanciesSub: "Filter openings by keyword, category, campus, or closing status.",
+      resetFilters: "Reset Filters",
+      guidelinesHeading: "Recruitment & Application Guidelines",
+      guidelinesSub: "Standard procedures for prospective applicants to Bule Hora University."
+    },
+    om: {
+      portalSubtitle: "Poortala Qacarrii fi Ba'ii Hojii Yuunivarsiitii Bulee Horaa",
+      navVacancies: "Hojiiwwan Banaa",
+      navGuidelines: "Qajeelfama",
+      heroBadge: "Dorgommii Ga'umsaan • Ifa • Carraa Walqixa",
+      heroTitle: "Hojii Barnootaa fi Bulchiinsaa Yuunivarsiitii Bulee Horaa Keessatti Ijaarradhaa",
+      heroDesc: "Gita hojii barsiisummaa, qorannoo, yaalaa fi bulchiinsaa mooraawwan Yuunivarsiitii Bulee Horaa keessatti banaman sakatta'aa. Herrega uummachuun iyyadhaa fi haala iyyata keessanii hordofaa.",
+      browseBtn: "Hojiiwwan Banaa Ilaali",
+      snapshotTitle: "Cuunfaa Qacarrii Ammaa",
+      activeLabel: "Si'aawa",
+      statOpen: "Gita Hojii Banaa",
+      statAcademic: "Gahee Barnootaa",
+      statAdmin: "Gahee Bulchiinsaa",
+      statApps: "Iyyattoota Ergamani",
+      vacanciesHeading: "Hojiiwwan Banaa Jiran",
+      vacanciesSub: "Jecha ijoo, gosa, mooraa ykn haala cufamuutiin calalaa.",
+      resetFilters: "Calallii Deebisi",
+      guidelinesHeading: "Qajeelfama Iyyannoo fi Qacarrii",
+      guidelinesSub: "Tartiiba idilee kaadhimamtoota Yuunivarsiitii Bulee Horaa."
+    },
+    am: {
+      portalSubtitle: "የቡሌ ሆራ ዩኒቨርሲቲ ኦፊሴላዊ የስራ ማስታወቂያ እና ቅጥር ፖርታል",
+      navVacancies: "ክፍት የስራ ቦታዎች",
+      navGuidelines: "መመሪያዎች",
+      heroBadge: "በብቃት ላይ የተመሰረተ • ግልጽ • እኩል እድል",
+      heroTitle: "በቡሌ ሆራ ዩኒቨርሲቲ የትምህርት እና የአስተዳደር ስራዎን ይገንቡ",
+      heroDesc: "በቡሌ ሆራ ዩኒቨርሲቲ ካምፓሶች ያሉ ክፍት የመምህርነት፣ የምርምር፣ የህክምና እና የአስተዳደር የስራ ቦታዎችን ይመልከቱ። አካውንት በመፍጠር ያመልክቱ እና ሁኔታውን ይከታተሉ።",
+      browseBtn: "ክፍት የስራ ቦታዎችን ይመልከቱ",
+      snapshotTitle: "የወቅቱ የቅጥር አጠቃላይ እይታ",
+      activeLabel: "ንቁ",
+      statOpen: "ክፍት የስራ ቦታዎች",
+      statAcademic: "የትምህርት ዘርፍ",
+      statAdmin: "አስተዳደራዊ ዘርፍ",
+      statApps: "የተላኩ ማመልከቻዎች",
+      vacanciesHeading: "ክፍት የስራ ማስታወቂያዎች",
+      vacanciesSub: "በቃላት፣ በዘርፍ፣ በካምፓስ ወይም በሁኔታ ያጣሩ።",
+      resetFilters: "ማጣሪያ ዳግም አስጀምር",
+      guidelinesHeading: "የቅጥር እና የማመልከቻ መመሪያዎች",
+      guidelinesSub: "ለቡሌ ሆራ ዩኒቨርሲቲ አመልካቾች መደበኛ የአሰራር ቅደም ተከተል።"
+    }
+  };
+
+  function db() {
+    if (typeof supabaseClient !== "undefined" && supabaseClient) return supabaseClient;
+    if (window.supabase && typeof SUPABASE_URL !== "undefined" && typeof SUPABASE_ANON_KEY !== "undefined") {
+      return window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    }
+    return null;
+  }
+
+  async function sha256(plain) {
+    const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(plain));
+    return Array.from(new Uint8Array(buf))
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+  }
+
+  function currentEmail() {
+    if (typeof state !== "undefined" && state.session && state.session.email) {
+      return String(state.session.email).trim().toLowerCase();
+    }
+    try {
+      const s = JSON.parse(localStorage.getItem("bhu_portal_session_v4") || "null");
+      if (s && s.email) return String(s.email).trim().toLowerCase();
+    } catch (_) {}
+    return "";
+  }
+
+  // 1. Full EN / OM / AM language support
+  function applyEnhancedLanguage(lang) {
+    const chosen = EXTRA_I18N[lang] ? lang : "en";
+    const dict = EXTRA_I18N[chosen];
+    document.querySelectorAll("[data-i18n]").forEach((el) => {
+      const k = el.getAttribute("data-i18n");
+      if (dict[k]) el.textContent = dict[k];
+    });
+    document.querySelectorAll(".lang-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.lang === chosen);
+    });
+    try {
+      localStorage.setItem("bhu_portal_lang_v4", chosen);
+    } catch (_) {}
+  }
+
+  document.addEventListener("click", (e) => {
+    const langBtn = e.target.closest(".lang-btn");
+    if (langBtn && langBtn.dataset.lang) {
+      applyEnhancedLanguage(langBtn.dataset.lang);
+    }
+  });
+
+  // 2. Saved Jobs Sync with Supabase saved_jobs + fallback
+  async function syncSavedJob(jobId) {
+    const email = currentEmail();
+    const client = db();
+    let localSaved = [];
+    try {
+      localSaved = JSON.parse(localStorage.getItem(ENH_KEYS.SAVED_FALLBACK) || "[]");
+    } catch (_) {}
+
+    const exists = localSaved.includes(jobId);
+    if (exists) {
+      localSaved = localSaved.filter((id) => id !== jobId);
+    } else {
+      localSaved.push(jobId);
+    }
+    try {
+      localStorage.setItem(ENH_KEYS.SAVED_FALLBACK, JSON.stringify(localSaved));
+    } catch (_) {}
+
+    if (typeof state !== "undefined") {
+      state.savedJobIds = localSaved;
+      if (typeof renderVacancies === "function") renderVacancies();
+    }
+
+    if (client && email) {
+      if (exists) {
+        await client.from("saved_jobs").delete().eq("user_email", email).eq("job_id", jobId);
+      } else {
+        await client.from("saved_jobs").insert([{ user_email: email, job_id: jobId }]);
+      }
+    }
+  }
+
+  document.addEventListener("click", (e) => {
+    const saveBtn = e.target.closest("[data-save-job], .save-job-btn");
+    if (saveBtn) {
+      const jobId = saveBtn.dataset.saveJob || saveBtn.dataset.jobId;
+      if (jobId) {
+        syncSavedJob(jobId);
+      }
+    }
+  });
+
+  // 3. Applicant Profile Auto-Fill Modal & Pre-fill on Apply
+  function getSavedProfilePref() {
+    try {
+      return JSON.parse(localStorage.getItem(ENH_KEYS.PROFILE_PREF) || "{}");
+    } catch (_) {
+      return {};
+    }
+  }
+
+  function ensureProfilePrefModal() {
+    if (document.getElementById("applicant-pref-modal")) return;
+    const modal = document.createElement("div");
+    modal.className = "modal-backdrop hidden";
+    modal.id = "applicant-pref-modal";
+    modal.innerHTML = `
+      <div class="modal-card modal-sm">
+        <div class="modal-header">
+          <div>
+            <span class="ref-tag">Applicant Profile</span>
+            <h2>Saved Auto-Fill Details</h2>
+          </div>
+          <button type="button" class="modal-close" id="close-pref-modal">&times;</button>
+        </div>
+        <form id="applicant-pref-form" class="modal-body">
+          <div class="form-group">
+            <label for="pref-qualification">Highest Qualification</label>
+            <input type="text" id="pref-qualification" placeholder="e.g., MSc in Computer Science" />
+          </div>
+          <div class="form-group">
+            <label for="pref-experience">Years of Experience</label>
+            <input type="number" id="pref-experience" min="0" max="50" value="0" />
+          </div>
+          <div class="form-group">
+            <label for="pref-cgpa">CGPA / Score</label>
+            <input type="text" id="pref-cgpa" placeholder="e.g., 3.70 / 4.00" />
+          </div>
+          <div class="form-group">
+            <label for="pref-portfolio">CV / Portfolio / LinkedIn URL</label>
+            <input type="url" id="pref-portfolio" placeholder="https://..." />
+          </div>
+          <p class="success-text hidden" id="pref-saved-msg">Auto-fill preferences saved.</p>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-outline" id="cancel-pref-modal">Close</button>
+            <button type="submit" class="btn btn-primary">Save Preferences</button>
+          </div>
+        </form>
+      </div>
+    `;
+    document.body.appendChild(modal);
+  }
+
+  function applyPrefToApplicationForm() {
+    const pref = getSavedProfilePref();
+    if (!pref) return;
+    const qEl = document.getElementById("applicant-qualification");
+    const eEl = document.getElementById("applicant-experience");
+    const cEl = document.getElementById("applicant-cgpa");
+    const pEl = document.getElementById("applicant-portfolio");
+    if (qEl && !qEl.value && pref.qualification) qEl.value = pref.qualification;
+    if (eEl && (!eEl.value || eEl.value === "0") && pref.experience != null) eEl.value = pref.experience;
+    if (cEl && !cEl.value && pref.cgpa) cEl.value = pref.cgpa;
+    if (pEl && !pEl.value && pref.portfolio) pEl.value = pref.portfolio;
+  }
+
+  // 4. Forgot Password Reset Modal
+  function ensureForgotPasswordModal() {
+    if (document.getElementById("forgot-pw-modal")) return;
+    const modal = document.createElement("div");
+    modal.className = "modal-backdrop hidden";
+    modal.id = "forgot-pw-modal";
+    modal.innerHTML = `
+      <div class="modal-card modal-sm">
+        <div class="modal-header">
+          <div>
+            <span class="ref-tag">Account Recovery</span>
+            <h2>Reset Password</h2>
+          </div>
+          <button type="button" class="modal-close" id="close-forgot-modal">&times;</button>
+        </div>
+        <form id="forgot-pw-form" class="modal-body" autocomplete="off">
+          <div class="form-group">
+            <label for="fp-email">Registered Email *</label>
+            <input type="email" id="fp-email" required placeholder="Enter your email" />
+          </div>
+          <div class="form-group">
+            <label for="fp-phone">Registered Phone Number *</label>
+            <input type="tel" id="fp-phone" required placeholder="Enter phone on your profile" />
+          </div>
+          <div class="form-group">
+            <label for="fp-new-pw">New Password (min 6 chars) *</label>
+            <input type="password" id="fp-new-pw" minlength="6" required placeholder="New password" />
+          </div>
+          <p class="error-text hidden" id="fp-error"></p>
+          <p class="success-text hidden" id="fp-success">Password reset successfully. You can now Sign In.</p>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-outline" id="cancel-forgot-modal">Close</button>
+            <button type="submit" class="btn btn-primary">Reset Password</button>
+          </div>
+        </form>
+      </div>
+    `;
+    document.body.appendChild(modal);
+  }
+
+  // 5. Duplicate Application Prevention & Printable Receipt
+  function ensurePrintReceiptButton() {
+    const receiptBox = document.getElementById("apply-receipt");
+    if (!receiptBox || document.getElementById("enh-print-btn")) return;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.id = "enh-print-btn";
+    btn.className = "btn btn-outline btn-sm";
+    btn.textContent = "Print / Save PDF Receipt";
+    btn.style.marginTop = "10px";
+    btn.addEventListener("click", () => window.print());
+    receiptBox.querySelector(".receipt-box")?.appendChild(btn);
+  }
+
+  document.addEventListener("click", (e) => {
+    if (e.target.closest("#open-profile-autofill-btn")) {
+      e.preventDefault();
+      ensureProfilePrefModal();
+      const pref = getSavedProfilePref();
+      document.getElementById("pref-qualification").value = pref.qualification || "";
+      document.getElementById("pref-experience").value = pref.experience || 0;
+      document.getElementById("pref-cgpa").value = pref.cgpa || "";
+      document.getElementById("pref-portfolio").value = pref.portfolio || "";
+      document.getElementById("pref-saved-msg")?.classList.add("hidden");
+      const m = document.getElementById("applicant-pref-modal");
+      m.classList.remove("hidden");
+      m.style.display = "grid";
+      return;
+    }
+
+    if (e.target.closest("#close-pref-modal") || e.target.closest("#cancel-pref-modal")) {
+      const m = document.getElementById("applicant-pref-modal");
+      if (m) {
+        m.classList.add("hidden");
+        m.style.display = "none";
+      }
+      return;
+    }
+
+    if (e.target.closest("#open-forgot-pw-btn") || e.target.closest("#login-forgot-pw-btn")) {
+      e.preventDefault();
+      document.getElementById("login-modal")?.classList.add("hidden");
+      ensureForgotPasswordModal();
+      document.getElementById("forgot-pw-form")?.reset();
+      document.getElementById("fp-error")?.classList.add("hidden");
+      document.getElementById("fp-success")?.classList.add("hidden");
+      const m = document.getElementById("forgot-pw-modal");
+      m.classList.remove("hidden");
+      m.style.display = "grid";
+      return;
+    }
+
+    if (e.target.closest("#close-forgot-modal") || e.target.closest("#cancel-forgot-modal")) {
+      const m = document.getElementById("forgot-pw-modal");
+      if (m) {
+        m.classList.add("hidden");
+        m.style.display = "none";
+      }
+      return;
+    }
+
+    if (e.target.closest("[data-apply-job], .apply-job-btn")) {
+      setTimeout(applyPrefToApplicationForm, 60);
+    }
+  });
+
+  document.addEventListener("submit", async (e) => {
+    if (e.target && e.target.id === "applicant-pref-form") {
+      e.preventDefault();
+      const data = {
+        qualification: document.getElementById("pref-qualification")?.value.trim() || "",
+        experience: Number(document.getElementById("pref-experience")?.value || 0),
+        cgpa: document.getElementById("pref-cgpa")?.value.trim() || "",
+        portfolio: document.getElementById("pref-portfolio")?.value.trim() || ""
+      };
+      localStorage.setItem(ENH_KEYS.PROFILE_PREF, JSON.stringify(data));
+      document.getElementById("pref-saved-msg")?.classList.remove("hidden");
+      return;
+    }
+
+    if (e.target && e.target.id === "forgot-pw-form") {
+      e.preventDefault();
+      const errEl = document.getElementById("fp-error");
+      const okEl = document.getElementById("fp-success");
+      errEl?.classList.add("hidden");
+      okEl?.classList.add("hidden");
+
+      const email = (document.getElementById("fp-email")?.value || "").trim().toLowerCase();
+      const phone = (document.getElementById("fp-phone")?.value || "").trim();
+      const newPw = document.getElementById("fp-new-pw")?.value || "";
+      const client = db();
+
+      if (!client) {
+        if (errEl) {
+          errEl.textContent = "Database connection unavailable.";
+          errEl.classList.remove("hidden");
+        }
+        return;
+      }
+
+      const { data: profile, error } = await client
+        .from("profiles")
+        .select("id, phone")
+        .ilike("email", email)
+        .maybeSingle();
+
+      const normPhone = (p) => String(p || "").replace(/\s+/g, "");
+      if (error || !profile || normPhone(profile.phone) !== normPhone(phone)) {
+        if (errEl) {
+          errEl.textContent = "Email and phone number do not match any account.";
+          errEl.classList.remove("hidden");
+        }
+        return;
+      }
+
+      const hashed = await sha256(newPw);
+      const { error: updErr } = await client.from("profiles").update({ password: hashed }).eq("id", profile.id);
+      if (updErr) {
+        if (errEl) {
+          errEl.textContent = "Reset failed: " + updErr.message;
+          errEl.classList.remove("hidden");
+        }
+        return;
+      }
+
+      okEl?.classList.remove("hidden");
+      e.target.reset();
+      return;
+    }
+
+    if (e.target && e.target.id === "application-form") {
+      const jobId = document.getElementById("apply-job-id")?.value || "";
+      const appEmail = (document.getElementById("applicant-email")?.value || "").trim().toLowerCase();
+      if (typeof state !== "undefined" && Array.isArray(state.applications) && jobId && appEmail) {
+        const dup = state.applications.some(
+          (a) => String(a.jobId || a.job_id) === String(jobId) && String(a.email || "").toLowerCase() === appEmail
+        );
+        if (dup) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          alert("You have already submitted an application for this position with this email.");
+          return;
+        }
+      }
+      setTimeout(ensurePrintReceiptButton, 150);
+    }
+  }, true);
+
+  // Initialize saved language on load
+  try {
+    const savedLang = localStorage.getItem("bhu_portal_lang_v4") || "en";
+    applyEnhancedLanguage(savedLang);
+    ensurePrintReceiptButton();
+  } catch (_) {}
+})();

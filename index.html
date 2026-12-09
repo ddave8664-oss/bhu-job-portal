@@ -203,6 +203,8 @@
           <button type="button" class="btn btn-outline btn-sm" id="open-applicant-security-btn">Change Password</button>
           <button type="button" class="btn btn-outline btn-sm" id="open-forgot-pw-btn">Forgot Password?</button>
         </div>
+          <a href="#vacancies" class="btn btn-primary">Browse Open Vacancies</a>
+        </div>
       </div>
 
       <div class="kpi-grid">
@@ -543,39 +545,6 @@
     </div>
   </div>
 
-  <!-- Applicant Password Change Modal -->
-  <div class="modal-backdrop hidden" id="applicant-security-modal" role="dialog" aria-modal="true" aria-labelledby="app-sec-title">
-    <div class="modal-card modal-sm">
-      <div class="modal-header">
-        <div>
-          <span class="ref-tag">Applicant Account Security</span>
-          <h2 id="app-sec-title">Change Password</h2>
-        </div>
-        <button type="button" class="modal-close" data-close-modal="applicant-security-modal" aria-label="Close modal">&times;</button>
-      </div>
-      <form id="applicant-security-form" class="modal-body" autocomplete="off">
-        <div class="form-group">
-          <label for="applicant-current-password">Current Password *</label>
-          <input type="password" id="applicant-current-password" required placeholder="Enter current password" />
-        </div>
-        <div class="form-group">
-          <label for="applicant-new-password">New Password (min 6 chars) *</label>
-          <input type="password" id="applicant-new-password" minlength="6" required placeholder="Enter new password" />
-        </div>
-        <div class="form-group">
-          <label for="applicant-confirm-password">Confirm New Password *</label>
-          <input type="password" id="applicant-confirm-password" minlength="6" required placeholder="Re-enter new password" />
-        </div>
-        <p class="error-text hidden" id="applicant-sec-error"></p>
-        <p class="success-text hidden" id="applicant-sec-success">Password updated successfully.</p>
-        <div class="modal-footer">
-          <button type="button" class="btn btn-outline" data-close-modal="applicant-security-modal">Close</button>
-          <button type="submit" class="btn btn-primary">Update Password</button>
-        </div>
-      </form>
-    </div>
-  </div>
-
   <!-- Job Details Modal -->
   <div class="modal-backdrop hidden" id="detail-modal" role="dialog" aria-modal="true" aria-labelledby="detail-title">
     <div class="modal-card modal-lg">
@@ -769,12 +738,7 @@
 
         <div class="form-group">
           <label for="job-summary">Role Summary *</label>
-          <textarea
-            id="job-summary"
-            rows="3"
-            required
-            placeholder="Describe core teaching, research, or operational responsibilities..."
-          ></textarea>
+          <textarea id="job-summary" rows="3" required placeholder="Summarize core duties and role purpose..."></textarea>
         </div>
 
         <div class="form-group">
@@ -789,18 +753,31 @@
 
         <div class="form-group">
           <label for="job-responsibilities">Key Responsibilities (one per line)</label>
-          <textarea
-            id="job-responsibilities"
-            rows="3"
-            placeholder="Deliver undergraduate and graduate courses&#10;Conduct research and community service"
-          ></textarea>
+          <textarea id="job-responsibilities" rows="3" placeholder="Teach courses, advise students, and support research..."></textarea>
         </div>
 
         <div class="modal-footer">
           <button type="button" class="btn btn-outline" data-close-modal="post-modal">Cancel</button>
-          <button type="submit" class="btn btn-primary" id="save-vacancy-btn">Save Vacancy</button>
+          <button type="submit" class="btn btn-primary">Save Vacancy</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- Admin Applicant Detail Modal -->
+  <div class="modal-backdrop hidden" id="app-detail-modal" role="dialog" aria-modal="true" aria-labelledby="app-detail-title">
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <div>
+          <span class="ref-tag" id="app-detail-tracking"></span>
+          <h2 id="app-detail-title">Applicant Details</h2>
+        </div>
+        <button type="button" class="modal-close" data-close-modal="app-detail-modal" aria-label="Close modal">&times;</button>
+      </div>
+      <div class="modal-body" id="app-detail-body"></div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-primary" data-close-modal="app-detail-modal">Close</button>
+      </div>
     </div>
   </div>
 
@@ -809,8 +786,8 @@
     <div class="modal-card modal-sm">
       <div class="modal-header">
         <div>
-          <span class="ref-tag">Status Lookup</span>
-          <h2 id="track-modal-title">Track Application Status</h2>
+          <span class="ref-tag">Application Status</span>
+          <h2 id="track-modal-title">Track Application</h2>
         </div>
         <button type="button" class="modal-close" data-close-modal="track-modal" aria-label="Close modal">&times;</button>
       </div>
@@ -821,10 +798,45 @@
         </form>
         <div id="track-result-box"></div>
       </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" data-close-modal="track-modal">Close</button>
+      </div>
     </div>
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="script.js"></script>
+<!-- Applicant Password Change Modal -->
+  <div class="modal-backdrop hidden" id="applicant-security-modal" role="dialog" aria-modal="true" aria-labelledby="app-sec-title">
+    <div class="modal-card modal-sm">
+      <div class="modal-header">
+        <div>
+          <span class="ref-tag">Applicant Account Security</span>
+          <h2 id="app-sec-title">Change Password</h2>
+        </div>
+        <button type="button" class="modal-close" data-close-modal="applicant-security-modal" aria-label="Close modal">&times;</button>
+      </div>
+      <form id="applicant-security-form" class="modal-body" autocomplete="off">
+        <div class="form-group">
+          <label for="applicant-current-password">Current Password *</label>
+          <input type="password" id="applicant-current-password" required placeholder="Enter current password" />
+        </div>
+        <div class="form-group">
+          <label for="applicant-new-password">New Password (min 6 chars) *</label>
+          <input type="password" id="applicant-new-password" minlength="6" required placeholder="Enter new password" />
+        </div>
+        <div class="form-group">
+          <label for="applicant-confirm-password">Confirm New Password *</label>
+          <input type="password" id="applicant-confirm-password" minlength="6" required placeholder="Re-enter new password" />
+        </div>
+        <p class="error-text hidden" id="applicant-sec-error"></p>
+        <p class="success-text hidden" id="applicant-sec-success">Password updated successfully.</p>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" data-close-modal="applicant-security-modal">Close</button>
+          <button type="submit" class="btn btn-primary">Update Password</button>
+        </div>
+      </form>
+    </div>
+  </div>
 </body>
 </html>
