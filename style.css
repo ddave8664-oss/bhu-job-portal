@@ -1469,3 +1469,24 @@ body {
 .modal-footer .btn {
   white-space: nowrap;
 }
+#login-modal .modal-footer.space-between {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+#login-modal .modal-footer.space-between .link-inline-btn {
+  white-space: nowrap;
+  font-size: 0.8rem;
+  line-height: 1.2;
+}
+
+#login-modal .modal-footer.space-between button[type="submit"] {
+  white-space: nowrap !important;
+  flex-shrink: 0;
+  padding: 0.5rem 0.95rem;
+  font-size: 0.85rem;
+  line-height: 1.2;
+}
