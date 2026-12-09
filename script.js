@@ -4118,3 +4118,30 @@ function normalizeEthiopiaPhone(rawPhone) {
   }
   return cleaned;
 }
+(function attachSupabaseSmsAuthHeaders() {
+  const SUPABASE_SMS_URL =
+    "https://xeukhfuafywoheparsma.supabase.co/functions/v1/send-sms";
+  const FALLBACK_ANON_KEY =
+    typeof SUPABASE_ANON_KEY !== "undefined"
+      ? SUPABASE_ANON_KEY
+      : "sb_publishable_O-tCvi4LuyuXh5p3AcHmhg_m5GRPFrE";
+
+  const originalFetch = window.fetch.bind(window);
+  window.fetch = async function (input, init = {}) {
+    const url = typeof input === "string" ? input : input?.url || "";
+    if (url.includes("/functions/v1/send-sms")) {
+      const headers = new Headers(init.headers || {});
+      if (!headers.has("Content-Type")) {
+        headers.set("Content-Type", "application/json");
+      }
+      if (!headers.has("apikey")) {
+        headers.set("apikey", FALLBACK_ANON_KEY);
+      }
+      if (!headers.has("Authorization")) {
+        headers.set("Authorization", `Bearer ${FALLBACK_ANON_KEY}`);
+      }
+      return originalFetch(input, { ...init, headers });
+    }
+    return originalFetch(input, init);
+  };
+})();
