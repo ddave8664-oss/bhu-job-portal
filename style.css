@@ -1490,3 +1490,30 @@ body {
   font-size: 0.85rem;
   line-height: 1.2;
 }
+#login-modal .modal-footer.space-between {
+  display: flex !important;
+  flex-direction: row !important;
+  flex-wrap: nowrap !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 0.5rem !important;
+}
+
+#login-modal .modal-footer.space-between .link-inline-btn {
+  white-space: nowrap !important;
+  font-size: 0.78rem !important;
+  line-height: 1.2 !important;
+}
+
+#login-modal .modal-footer.space-between button[type="submit"] {
+  white-space: nowrap !important;
+  flex-shrink: 0 !important;
+  padding: 0.48rem 0.9rem !important;
+  font-size: 0.84rem !important;
+  line-height: 1.2 !important;
+}
+@media (max-width: 460px) {
+  #login-modal .modal-footer.space-between {
+    flex-wrap: wrap !important;
+  }
+}
