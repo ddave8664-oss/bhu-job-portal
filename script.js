@@ -4105,3 +4105,16 @@ app.post("/api/send-sms", async (req, res) => {
     true
   );
 })();
+function normalizeEthiopiaPhone(rawPhone) {
+  const cleaned = String(rawPhone || "").replace(/[^\d+]/g, "").trim();
+  if (!cleaned) return "";
+  if (cleaned.startsWith("+251") && cleaned.length === 13) return cleaned;
+  if (cleaned.startsWith("251") && cleaned.length === 12) return `+${cleaned}`;
+  if ((cleaned.startsWith("09") || cleaned.startsWith("07")) && cleaned.length === 10) {
+    return `+251${cleaned.slice(1)}`;
+  }
+  if ((cleaned.startsWith("9") || cleaned.startsWith("7")) && cleaned.length === 9) {
+    return `+251${cleaned}`;
+  }
+  return cleaned;
+}
