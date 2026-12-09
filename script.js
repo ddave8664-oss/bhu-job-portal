@@ -2840,3 +2840,428 @@ function injectApplicationDeleteButtons() {
     ensurePrintReceiptButton();
   } catch (_) {}
 })();
+(function fixForgotPasswordClick() {
+  async function sha256Hex(text) {
+    const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+    return Array.from(new Uint8Array(buf))
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+  }
+
+  function resolveClient() {
+    if (typeof supabaseClient !== "undefined" && supabaseClient) return supabaseClient;
+    if (window.supabase && typeof SUPABASE_URL !== "undefined" && typeof SUPABASE_ANON_KEY !== "undefined") {
+      return window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    }
+    return null;
+  }
+
+  function buildResetModal() {
+    if (document.getElementById("forgot-pw-modal")) return;
+
+    const modal = document.createElement("div");
+    modal.className = "modal-backdrop hidden";
+    modal.id = "forgot-pw-modal";
+    modal.setAttribute("role", "dialog");
+    modal.setAttribute("aria-modal", "true");
+
+    modal.innerHTML = `
+      <div class="modal-card modal-sm">
+        <div class="modal-header">
+          <div>
+            <span class="ref-tag">Account Recovery</span>
+            <h2>Reset Password</h2>
+          </div>
+          <button type="button" class="modal-close" id="fp-x-close" aria-label="Close modal">&times;</button>
+        </div>
+        <form id="forgot-pw-form" class="modal-body" autocomplete="off">
+          <div class="form-group">
+            <label for="fp-email">Registered Email *</label>
+            <input type="email" id="fp-email" required placeholder="Enter your email" />
+          </div>
+          <div class="form-group">
+            <label for="fp-phone">Registered Phone Number *</label>
+            <input type="tel" id="fp-phone" required placeholder="Enter phone on your profile" />
+          </div>
+          <div class="form-group">
+            <label for="fp-new-pw">New Password (min 6 chars) *</label>
+            <input type="password" id="fp-new-pw" minlength="6" required placeholder="New password" />
+          </div>
+          <p class="error-text hidden" id="fp-error"></p>
+          <p class="success-text hidden" id="fp-success">Password reset successfully. You can now Sign In.</p>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-outline" id="fp-btn-close">Close</button>
+            <button type="submit" class="btn btn-primary">Reset Password</button>
+          </div>
+        </form>
+      </div>
+    `;
+
+    document.body.appendChild(modal);
+  }
+
+  function showResetModal() {
+    buildResetModal();
+    const loginModal = document.getElementById("login-modal");
+    if (loginModal) {
+      loginModal.classList.add("hidden");
+      loginModal.style.display = "none";
+    }
+
+    const form = document.getElementById("forgot-pw-form");
+    const errEl = document.getElementById("fp-error");
+    const okEl = document.getElementById("fp-success");
+    if (form) form.reset();
+    if (errEl) {
+      errEl.textContent = "";
+      errEl.classList.add("hidden");
+    }
+    if (okEl) okEl.classList.add("hidden");
+
+    const modal = document.getElementById("forgot-pw-modal");
+    if (modal) {
+      modal.classList.remove("hidden");
+      modal.style.display = "grid";
+      modal.style.zIndex = "9999";
+    }
+  }
+
+  function hideResetModal() {
+    const modal = document.getElementById("forgot-pw-modal");
+    if (modal) {
+      modal.classList.add("hidden");
+      modal.style.display = "none";
+    }
+  }
+
+  document.addEventListener(
+    "click",
+    (e) => {
+      if (e.target.closest("#login-forgot-pw-btn") || e.target.closest("#open-forgot-pw-btn")) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        showResetModal();
+        return;
+      }
+
+      if (e.target.closest("#fp-x-close") || e.target.closest("#fp-btn-close")) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        hideResetModal();
+      }
+    },
+    true
+  );
+
+  document.addEventListener(
+    "submit",
+    async (e) => {
+      if (!e.target || e.target.id !== "forgot-pw-form") return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+
+      const errEl = document.getElementById("fp-error");
+      const okEl = document.getElementById("fp-success");
+      if (errEl) {
+        errEl.textContent = "";
+        errEl.classList.add("hidden");
+      }
+      if (okEl) okEl.classList.add("hidden");
+
+      const email = (document.getElementById("fp-email")?.value || "").trim().toLowerCase();
+      const phone = (document.getElementById("fp-phone")?.value || "").trim();
+      const newPw = document.getElementById("fp-new-pw")?.value || "";
+      const client = resolveClient();
+
+      if (!client) {
+        if (errEl) {
+          errEl.textContent = "Database connection is not ready.";
+          errEl.classList.remove("hidden");
+        }
+        return;
+      }
+
+      const { data: profile, error } = await client
+        .from("profiles")
+        .select("id, phone")
+        .ilike("email", email)
+        .maybeSingle();
+
+      const normalizePhone = (v) => String(v || "").replace(/\s+/g, "");
+      if (error || !profile || normalizePhone(profile.phone) !== normalizePhone(phone)) {
+        if (errEl) {
+          errEl.textContent = "Email and phone number do not match any account.";
+          errEl.classList.remove("hidden");
+        }
+        return;
+      }
+
+      const hashedPw = await sha256Hex(newPw);
+      const { error: updErr } = await client
+        .from("profiles")
+        .update({ password: hashedPw })
+        .eq("id", profile.id);
+
+      if (updErr) {
+        if (errEl) {
+          errEl.textContent = "Failed to reset password: " + updErr.message;
+          errEl.classList.remove("hidden");
+        }
+        return;
+      }
+
+      if (okEl) okEl.classList.remove("hidden");
+      e.target.reset();
+    },
+    true
+  );
+})();
+(function attachProfessionalRequirements() {
+  const AUDIT_KEY = "bhu_hr_audit_log_v1";
+  const EVAL_KEY = "bhu_hr_evaluations_v1";
+
+  function loadJson(key, fallback) {
+    try {
+      const raw = localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : fallback;
+    } catch (_) {
+      return fallback;
+    }
+  }
+
+  function saveJson(key, val) {
+    try {
+      localStorage.setItem(key, JSON.stringify(val));
+    } catch (_) {}
+  }
+
+  function logAudit(action, detail) {
+    const logs = loadJson(AUDIT_KEY, []);
+    const actor =
+      typeof state !== "undefined" && state.session && state.session.email
+        ? state.session.email
+        : "admin@bhu.edu.et";
+    logs.unshift({
+      id: "AUD-" + Date.now(),
+      actor,
+      action,
+      detail,
+      at: new Date().toLocaleString()
+    });
+    saveJson(AUDIT_KEY, logs.slice(0, 100));
+  }
+
+  function getEvaluations() {
+    return loadJson(EVAL_KEY, {});
+  }
+
+  function saveEvaluation(trackingId, score, note) {
+    const map = getEvaluations();
+    map[trackingId] = {
+      score: score === "" ? "" : Number(score),
+      note: String(note || "").trim(),
+      updatedAt: new Date().toISOString().slice(0, 10)
+    };
+    saveJson(EVAL_KEY, map);
+  }
+
+  function isVacancyClosedOrExpired(job) {
+    if (!job) return false;
+    if (String(job.status || "").toLowerCase() === "closed") return true;
+    if (job.deadline) {
+      const today = new Date().toISOString().slice(0, 10);
+      if (String(job.deadline) < today) return true;
+    }
+    return false;
+  }
+
+  function ensureHrEvalModal() {
+    if (document.getElementById("hr-eval-modal")) return;
+    const modal = document.createElement("div");
+    modal.className = "modal-backdrop hidden";
+    modal.id = "hr-eval-modal";
+    modal.innerHTML = `
+      <div class="modal-card modal-sm">
+        <div class="modal-header">
+          <div>
+            <span class="ref-tag">HR Evaluation &amp; Remark</span>
+            <h2 id="hr-eval-title">Evaluate Applicant</h2>
+          </div>
+          <button type="button" class="modal-close" id="close-hr-eval-modal">&times;</button>
+        </div>
+        <form id="hr-eval-form" class="modal-body">
+          <input type="hidden" id="hr-eval-tracking-id" />
+          <div class="form-group">
+            <label for="hr-eval-score">Evaluation Score (0 - 100)</label>
+            <input type="number" id="hr-eval-score" min="0" max="100" step="0.5" placeholder="e.g., 85" />
+          </div>
+          <div class="form-group">
+            <label for="hr-eval-note">HR Note / Exam or Interview Instruction</label>
+            <textarea id="hr-eval-note" rows="3" placeholder="e.g., Shortlisted for written exam on Monday at 2:30 LT..."></textarea>
+          </div>
+          <p class="success-text hidden" id="hr-eval-saved">Evaluation saved.</p>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-outline" id="cancel-hr-eval-modal">Close</button>
+            <button type="submit" class="btn btn-primary">Save Evaluation</button>
+          </div>
+        </form>
+      </div>
+    `;
+    document.body.appendChild(modal);
+  }
+
+  function injectEvalButtonsIntoAdminTable() {
+    const tbody = document.getElementById("admin-apps-tbody");
+    if (!tbody) return;
+    const evals = getEvaluations();
+
+    tbody.querySelectorAll("tr").forEach((tr) => {
+      const cells = tr.querySelectorAll("td");
+      if (cells.length < 7) return;
+      const trackingId = (cells[0].textContent || "").trim();
+      if (!trackingId || !trackingId.startsWith("BHU-")) return;
+
+      const ev = evals[trackingId];
+      if (ev && (ev.score !== "" || ev.note)) {
+        const statusCell = cells[5];
+        if (statusCell && !statusCell.querySelector(".enh-eval-badge")) {
+          const info = document.createElement("div");
+          info.className = "enh-eval-badge";
+          info.style.cssText = "margin-top:4px; font-size:0.78rem; color:var(--ink-muted);";
+          const parts = [];
+          if (ev.score !== "" && ev.score != null) parts.push("Score: " + ev.score + "/100");
+          if (ev.note) parts.push("Note: " + ev.note);
+          info.textContent = parts.join(" • ");
+          statusCell.appendChild(info);
+        }
+      }
+
+      const actionGroup = cells[6].querySelector(".action-group");
+      if (actionGroup && !actionGroup.querySelector(".enh-eval-btn")) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "btn btn-outline btn-sm enh-eval-btn";
+        btn.textContent = "Score & Note";
+        btn.dataset.evalTracking = trackingId;
+        actionGroup.appendChild(btn);
+      }
+    });
+  }
+
+  function injectNotesIntoApplicantTable() {
+    const tbody = document.getElementById("user-apps-tbody");
+    if (!tbody) return;
+    const evals = getEvaluations();
+
+    tbody.querySelectorAll("tr").forEach((tr) => {
+      const cells = tr.querySelectorAll("td");
+      if (cells.length < 5) return;
+      const trackingId = (cells[0].textContent || "").trim();
+      const ev = evals[trackingId];
+      if (!ev || (!ev.note && (ev.score === "" || ev.score == null))) return;
+
+      const statusCell = cells[4];
+      if (statusCell && !statusCell.querySelector(".enh-app-note")) {
+        const div = document.createElement("div");
+        div.className = "enh-app-note";
+        div.style.cssText = "margin-top:4px; font-size:0.78rem; color:var(--primary);";
+        const bits = [];
+        if (ev.score !== "" && ev.score != null) bits.push("Score: " + ev.score + "/100");
+        if (ev.note) bits.push(ev.note);
+        div.textContent = bits.join(" • ");
+        statusCell.appendChild(div);
+      }
+    });
+  }
+
+  document.addEventListener("click", (e) => {
+    const applyTrigger = e.target.closest("[onclick*='openApplyModal'], .apply-job-btn");
+    if (applyTrigger && typeof state !== "undefined" && Array.isArray(state.vacancies)) {
+      const rawAttr = applyTrigger.getAttribute("onclick") || "";
+      const match = rawAttr.match(/openApplyModal\(['"]([^'"]+)['"]\)/);
+      const jobId = match ? match[1] : applyTrigger.dataset.jobId;
+      const job = state.vacancies.find((j) => String(j.id) === String(jobId));
+      if (job && isVacancyClosedOrExpired(job)) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        alert("This vacancy is closed or its application deadline has passed.");
+        return;
+      }
+    }
+
+    const evalBtn = e.target.closest(".enh-eval-btn");
+    if (evalBtn) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      ensureHrEvalModal();
+      const tId = evalBtn.dataset.evalTracking || "";
+      const existing = getEvaluations()[tId] || {};
+      document.getElementById("hr-eval-tracking-id").value = tId;
+      document.getElementById("hr-eval-score").value = existing.score ?? "";
+      document.getElementById("hr-eval-note").value = existing.note || "";
+      document.getElementById("hr-eval-saved")?.classList.add("hidden");
+      const m = document.getElementById("hr-eval-modal");
+      m.classList.remove("hidden");
+      m.style.display = "grid";
+      return;
+    }
+
+    if (e.target.closest("#close-hr-eval-modal") || e.target.closest("#cancel-hr-eval-modal")) {
+      const m = document.getElementById("hr-eval-modal");
+      if (m) {
+        m.classList.add("hidden");
+        m.style.display = "none";
+      }
+    }
+  }, true);
+
+  document.addEventListener("submit", (e) => {
+    if (e.target && e.target.id === "application-form") {
+      const fileInput = document.getElementById("applicant-cv") || document.getElementById("applicant-cv-file");
+      const file = fileInput && fileInput.files && fileInput.files[0];
+      if (file) {
+        const allowed = /\.(pdf|doc|docx)$/i.test(file.name);
+        const maxBytes = 5 * 1024 * 1024;
+        if (!allowed) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          alert("Only PDF, DOC, and DOCX files are allowed for CV upload.");
+          return;
+        }
+        if (file.size > maxBytes) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          alert("CV file size must not exceed 5 MB.");
+          return;
+        }
+      }
+      logAudit("APPLICATION_SUBMITTED", "Applicant submitted form for job ID: " + (document.getElementById("apply-job-id")?.value || ""));
+      return;
+    }
+
+    if (e.target && e.target.id === "hr-eval-form") {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      const tId = document.getElementById("hr-eval-tracking-id")?.value || "";
+      const score = document.getElementById("hr-eval-score")?.value ?? "";
+      const note = document.getElementById("hr-eval-note")?.value || "";
+      saveEvaluation(tId, score, note);
+      logAudit("APPLICANT_EVALUATED", "Tracking ID " + tId + " scored " + (score || "N/A"));
+      document.getElementById("hr-eval-saved")?.classList.remove("hidden");
+      injectEvalButtonsIntoAdminTable();
+      injectNotesIntoApplicantTable();
+    }
+  }, true);
+
+  document.addEventListener("change", (e) => {
+    if (e.target && e.target.classList.contains("status-select")) {
+      logAudit("STATUS_UPDATED", "Changed status to " + e.target.value);
+      setTimeout(injectEvalButtonsIntoAdminTable, 120);
+    }
+  });
+
+  setInterval(() => {
+    injectEvalButtonsIntoAdminTable();
+    injectNotesIntoApplicantTable();
+  }, 800);
+})();
