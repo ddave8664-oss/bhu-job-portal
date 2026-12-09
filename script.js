@@ -3265,3 +3265,140 @@ function injectApplicationDeleteButtons() {
     injectNotesIntoApplicantTable();
   }, 800);
 })();
+(function ensureScoreNoteButtonVisible() {
+  function addScoreNoteToRows() {
+    const tbody = document.getElementById("admin-apps-tbody");
+    if (!tbody) return;
+
+    tbody.querySelectorAll("tr").forEach((tr) => {
+      const cells = tr.querySelectorAll("td");
+      if (cells.length < 7) return;
+
+      const trackingText = (cells[0].textContent || "").trim();
+      const match = trackingText.match(/BHU-[A-Z0-9-]+/i);
+      const trackingId = match ? match[0] : trackingText;
+      if (!trackingId) return;
+
+      const actionCell = cells[6];
+      let group = actionCell.querySelector(".action-group");
+      if (!group) {
+        group = document.createElement("div");
+        group.className = "action-group";
+        actionCell.appendChild(group);
+      }
+
+      if (!group.querySelector(".enh-eval-btn")) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "btn btn-outline btn-sm enh-eval-btn";
+        btn.textContent = "Score & Note";
+        btn.dataset.evalTracking = trackingId;
+        group.appendChild(btn);
+      }
+    });
+  }
+
+  document.addEventListener("click", (e) => {
+    const btn = e.target.closest(".enh-eval-btn");
+    if (!btn) return;
+
+    e.preventDefault();
+    e.stopImmediatePropagation();
+
+    const tId = btn.dataset.evalTracking || "";
+    let existing = {};
+    try {
+      const all = JSON.parse(localStorage.getItem("bhu_hr_evaluations_v1") || "{}");
+      existing = all[tId] || {};
+    } catch (_) {}
+
+    let modal = document.getElementById("hr-eval-modal");
+    if (!modal) {
+      modal = document.createElement("div");
+      modal.className = "modal-backdrop";
+      modal.id = "hr-eval-modal";
+      modal.innerHTML = `
+        <div class="modal-card modal-sm">
+          <div class="modal-header">
+            <div>
+              <span class="ref-tag">HR Evaluation &amp; Remark</span>
+              <h2>Evaluate Applicant (${tId})</h2>
+            </div>
+            <button type="button" class="modal-close" id="close-hr-eval-modal-x">&times;</button>
+          </div>
+          <form id="hr-eval-form-live" class="modal-body">
+            <input type="hidden" id="live-eval-tid" value="${tId}" />
+            <div class="form-group">
+              <label for="live-eval-score">Evaluation Score (0 - 100)</label>
+              <input type="number" id="live-eval-score" min="0" max="100" step="0.5" placeholder="e.g., 88" />
+            </div>
+            <div class="form-group">
+              <label for="live-eval-note">HR Note / Exam or Interview Instruction</label>
+              <textarea id="live-eval-note" rows="3" placeholder="e.g., Shortlisted for written exam on Monday at 2:30 LT..."></textarea>
+            </div>
+            <p class="success-text hidden" id="live-eval-saved">Score &amp; Note saved successfully.</p>
+            <div class="modal-footer">
+              <button type="button" class="btn btn-outline" id="close-hr-eval-modal-btn">Close</button>
+              <button type="submit" class="btn btn-primary">Save</button>
+            </div>
+          </form>
+        </div>
+      `;
+      document.body.appendChild(modal);
+    }
+
+    const heading = modal.querySelector(".modal-header h2");
+    if (heading) heading.textContent = "Evaluate Applicant (" + tId + ")";
+    const tidInput = document.getElementById("live-eval-tid");
+    const scoreInput = document.getElementById("live-eval-score");
+    const noteInput = document.getElementById("live-eval-note");
+    const savedMsg = document.getElementById("live-eval-saved");
+    if (tidInput) tidInput.value = tId;
+    if (scoreInput) scoreInput.value = existing.score ?? "";
+    if (noteInput) noteInput.value = existing.note || "";
+    if (savedMsg) savedMsg.classList.add("hidden");
+
+    modal.classList.remove("hidden");
+    modal.style.display = "grid";
+    modal.style.zIndex = "9999";
+  }, true);
+
+  document.addEventListener("click", (e) => {
+    if (e.target.closest("#close-hr-eval-modal-x") || e.target.closest("#close-hr-eval-modal-btn")) {
+      const m = document.getElementById("hr-eval-modal");
+      if (m) {
+        m.classList.add("hidden");
+        m.style.display = "none";
+      }
+    }
+  }, true);
+
+  document.addEventListener("submit", (e) => {
+    if (!e.target || e.target.id !== "hr-eval-form-live") return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+
+    const tId = document.getElementById("live-eval-tid")?.value || "";
+    const scoreVal = document.getElementById("live-eval-score")?.value ?? "";
+    const noteVal = (document.getElementById("live-eval-note")?.value || "").trim();
+
+    let all = {};
+    try {
+      all = JSON.parse(localStorage.getItem("bhu_hr_evaluations_v1") || "{}");
+    } catch (_) {}
+
+    all[tId] = {
+      score: scoreVal === "" ? "" : Number(scoreVal),
+      note: noteVal,
+      updatedAt: new Date().toISOString().slice(0, 10)
+    };
+
+    try {
+      localStorage.setItem("bhu_hr_evaluations_v1", JSON.stringify(all));
+    } catch (_) {}
+
+    document.getElementById("live-eval-saved")?.classList.remove("hidden");
+  }, true);
+
+  setInterval(addScoreNoteToRows, 500);
+})();
