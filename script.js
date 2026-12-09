@@ -3402,3 +3402,84 @@ function injectApplicationDeleteButtons() {
 
   setInterval(addScoreNoteToRows, 500);
 })();
+(function setCvMaxSizeTo20MB() {
+  const MAX_CV_BYTES = 20 * 1024 * 1024; // 20 MB
+  const ALLOWED_CV_EXT = /\.(pdf|doc|docx)$/i;
+
+  function show20MbMessage(msg) {
+    if (typeof showBlockedBanner === "function") {
+      showBlockedBanner(msg);
+      return;
+    }
+    let box = document.getElementById("bhu-cv-20mb-alert");
+    if (!box) {
+      box = document.createElement("div");
+      box.id = "bhu-cv-20mb-alert";
+      box.style.cssText =
+        "position:fixed; top:16px; left:50%; transform:translateX(-50%); z-index:10000; " +
+        "background:#991b1b; color:#fff; padding:12px 18px; border-radius:8px; " +
+        "box-shadow:0 10px 25px rgba(0,0,0,0.28); font-size:0.9rem; font-weight:600; " +
+        "display:flex; align-items:center; gap:12px; max-width:92vw;";
+      document.body.appendChild(box);
+    }
+    box.innerHTML =
+      "<span>" +
+      msg +
+      "</span><button type='button' onclick=\"this.parentElement.style.display='none'\" " +
+      "style='background:rgba(255,255,255,0.2);color:#fff;border:none;border-radius:4px;padding:2px 8px;cursor:pointer;font-weight:700;'>OK</button>";
+    box.style.display = "flex";
+  }
+
+  function validate20MbFile(file) {
+    if (!file) return { ok: true };
+    if (!ALLOWED_CV_EXT.test(file.name)) {
+      return {
+        ok: false,
+        msg: "የተከለከለ ፋይል ተመርጧል (" + file.name + ")። የሚፈቀዱት PDF, DOC, እና DOCX ፋይሎች ብቻ ናቸው።"
+      };
+    }
+    if (file.size > MAX_CV_BYTES) {
+      const sizeMb = (file.size / (1024 * 1024)).toFixed(2);
+      return {
+        ok: false,
+        msg: "የ CV ፋይል መጠን (" + sizeMb + " MB) ከ 20 MB በላይ ስለሆነ አይፈቀድም። እባክዎ እስከ 20 MB የሆነ ፋይል ይምረጡ።"
+      };
+    }
+    return { ok: true };
+  }
+
+  document.addEventListener(
+    "change",
+    (e) => {
+      const input = e.target;
+      if (!input || input.type !== "file") return;
+      const file = input.files && input.files[0];
+      const check = validate20MbFile(file);
+      if (!check.ok) {
+        input.value = "";
+        show20MbMessage(check.msg);
+      }
+    },
+    true
+  );
+
+  document.addEventListener(
+    "submit",
+    (e) => {
+      if (!e.target || e.target.id !== "application-form") return;
+      const inputs = e.target.querySelectorAll("input[type='file']");
+      for (const fi of inputs) {
+        const file = fi.files && fi.files[0];
+        const check = validate20MbFile(file);
+        if (!check.ok) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          fi.value = "";
+          show20MbMessage(check.msg);
+          return;
+        }
+      }
+    },
+    true
+  );
+})();
