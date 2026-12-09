@@ -4019,3 +4019,89 @@ app.post("/api/send-sms", async (req, res) => {
     return res.status(500).json({ ok: false, error: err.message });
   }
 });
+(function connectSupabaseSendSmsFunction() {
+  const SUPABASE_SMS_URL =
+    "https://xeukhfuafywoheparsma.supabase.co/functions/v1/send-sms";
+
+  function normalizeEtPhone(raw) {
+    const clean = String(raw || "").replace(/[^\d+]/g, "").trim();
+    if (/^0[79]\d{8}$/.test(clean)) return "+251" + clean.slice(1);
+    if (/^251[79]\d{8}$/.test(clean)) return "+" + clean;
+    return clean;
+  }
+
+  document.addEventListener(
+    "click",
+    async (e) => {
+      const btn = e.target.closest("#hr-send-real-sms-btn");
+      if (!btn) return;
+
+      e.preventDefault();
+      e.stopImmediatePropagation();
+
+      const tId = document.getElementById("hr-sms-tid")?.value || "";
+      const phone = normalizeEtPhone(document.getElementById("hr-sms-phone")?.value || "");
+      const message = (document.getElementById("hr-sms-text")?.value || "").trim();
+      const statusBox = document.getElementById("hr-real-sms-status");
+
+      if (!phone || !message) {
+        if (statusBox) {
+          statusBox.style.display = "block";
+          statusBox.style.color = "#b91c1c";
+          statusBox.textContent = "እባክዎ ስልክ ቁጥር እና መልዕክት ያስገቡ።";
+        }
+        return;
+      }
+
+      btn.disabled = true;
+      btn.textContent = "Sending...";
+      if (statusBox) {
+        statusBox.style.display = "block";
+        statusBox.style.color = "#047857";
+        statusBox.textContent = "በ Supabase ወደ " + phone + " በ SMS በመላክ ላይ ነው...";
+      }
+
+      try {
+        const anonKey =
+          typeof SUPABASE_ANON_KEY !== "undefined"
+            ? SUPABASE_ANON_KEY
+            : "sb_publishable_O-tCvi4LuyuXh5p3AcHmhg_m5GRPFrE";
+
+        const resp = await fetch(SUPABASE_SMS_URL, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "apikey": anonKey,
+            "Authorization": "Bearer " + anonKey,
+          },
+          body: JSON.stringify({
+            trackingId: tId,
+            to: phone,
+            phone,
+            message,
+          }),
+        });
+
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok || data.ok === false) {
+          throw new Error(data.error || "Edge function error");
+        }
+
+        if (statusBox) {
+          statusBox.style.color = "#047857";
+          statusBox.textContent = "SMS በ Supabase በኩል ወደ " + phone + " ተልኳል።";
+        }
+      } catch (err) {
+        if (statusBox) {
+          statusBox.style.color = "#b91c1c";
+          statusBox.textContent =
+            "SMS መላክ አልተቻለም (" + (err?.message || "Error") + ")። Supabase secrets እና function deploy ያረጋግጡ።";
+        }
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Send Real SMS";
+      }
+    },
+    true
+  );
+})();
