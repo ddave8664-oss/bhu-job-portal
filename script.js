@@ -3483,3 +3483,227 @@ function injectApplicationDeleteButtons() {
     true
   );
 })();
+(function attachHrToApplicantPhoneMessage() {
+  const MSG_STORAGE_KEY = "bhu_hr_applicant_messages_v1";
+
+  function loadMessages() {
+    try {
+      const raw = localStorage.getItem(MSG_STORAGE_KEY);
+      return raw ? JSON.parse(raw) : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  function saveMessages(map) {
+    try {
+      localStorage.setItem(MSG_STORAGE_KEY, JSON.stringify(map));
+    } catch (_) {}
+  }
+
+  function cleanPhone(rawPhone) {
+    return String(rawPhone || "").replace(/[^\d+]/g, "").trim();
+  }
+
+  function findApplicantByTracking(trackingId) {
+    if (typeof state === "undefined" || !Array.isArray(state.applications)) return null;
+    return state.applications.find((a) => String(a.trackingId) === String(trackingId)) || null;
+  }
+
+  function buildDefaultMessage(app, statusOverride, scoreOverride, noteOverride) {
+    const name = app?.name || "Applicant";
+    const tid = app?.trackingId || "";
+    const role = app?.jobTitle || "position";
+    const status = statusOverride || app?.status || "Updated";
+    let msg =
+      "BHU HR Update (" +
+      tid +
+      "): Dear " +
+      name +
+      ", your application for " +
+      role +
+      " is now '" +
+      status +
+      "'.";
+    if (scoreOverride !== "" && scoreOverride != null) {
+      msg += " Score: " + scoreOverride + "/20.";
+    }
+    if (noteOverride) {
+      msg += " Note: " + noteOverride;
+    }
+    return msg;
+  }
+
+  function ensureMessageModal() {
+    if (document.getElementById("hr-sms-modal")) return;
+
+    const modal = document.createElement("div");
+    modal.className = "modal-backdrop hidden";
+    modal.id = "hr-sms-modal";
+    modal.innerHTML = `
+      <div class="modal-card modal-sm">
+        <div class="modal-header">
+          <div>
+            <span class="ref-tag">Applicant Notification</span>
+            <h2 id="hr-sms-title">Send Message to Phone</h2>
+          </div>
+          <button type="button" class="modal-close" id="hr-sms-x">&times;</button>
+        </div>
+        <form id="hr-sms-form" class="modal-body">
+          <input type="hidden" id="hr-sms-tid" />
+          <div class="form-group">
+            <label for="hr-sms-phone">Applicant Phone Number</label>
+            <input type="tel" id="hr-sms-phone" required placeholder="+2519..." />
+          </div>
+          <div class="form-group">
+            <label for="hr-sms-text">Message Text</label>
+            <textarea id="hr-sms-text" rows="4" required></textarea>
+          </div>
+          <p class="success-text hidden" id="hr-sms-saved">Message saved and ready for phone SMS.</p>
+          <div class="modal-footer" style="flex-wrap:wrap; gap:8px;">
+            <button type="button" class="btn btn-outline" id="hr-sms-close">Close</button>
+            <button type="submit" class="btn btn-outline" id="hr-sms-save-only">Save to Portal</button>
+            <a id="hr-sms-launch-link" href="sms:" class="btn btn-primary">Send via Phone SMS</a>
+          </div>
+        </form>
+      </div>
+    `;
+    document.body.appendChild(modal);
+  }
+
+  function updateSmsHref() {
+    const phone = cleanPhone(document.getElementById("hr-sms-phone")?.value || "");
+    const text = document.getElementById("hr-sms-text")?.value || "";
+    const link = document.getElementById("hr-sms-launch-link");
+    if (!link) return;
+    if (!phone) {
+      link.href = "sms:?body=" + encodeURIComponent(text);
+    } else {
+      link.href = "sms:" + phone + "?body=" + encodeURIComponent(text);
+    }
+  }
+
+  function addMessageButtonsToAdminRows() {
+    const tbody = document.getElementById("admin-apps-tbody");
+    if (!tbody) return;
+
+    tbody.querySelectorAll("tr").forEach((tr) => {
+      const cells = tr.querySelectorAll("td");
+      if (cells.length < 7) return;
+      const match = (cells[0].textContent || "").trim().match(/BHU-[A-Z0-9-]+/i);
+      const tId = match ? match[0] : (cells[0].textContent || "").trim();
+      if (!tId) return;
+
+      const group = cells[6].querySelector(".action-group") || cells[6];
+      if (!group.querySelector(".enh-sms-btn")) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "btn btn-outline btn-sm enh-sms-btn";
+        btn.textContent = "Message";
+        btn.dataset.smsTracking = tId;
+        group.appendChild(btn);
+      }
+    });
+  }
+
+  function showMessagesInApplicantDashboard() {
+    const tbody = document.getElementById("user-apps-tbody");
+    if (!tbody) return;
+    const msgs = loadMessages();
+
+    tbody.querySelectorAll("tr").forEach((tr) => {
+      const cells = tr.querySelectorAll("td");
+      if (cells.length < 5) return;
+      const tId = (cells[0].textContent || "").trim();
+      const entry = msgs[tId];
+      if (!entry || !entry.message) return;
+
+      const statusCell = cells[4];
+      if (statusCell && !statusCell.querySelector(".enh-hr-msg")) {
+        const div = document.createElement("div");
+        div.className = "enh-hr-msg";
+        div.style.cssText =
+          "margin-top:6px; padding:6px 8px; border-radius:6px; background:var(--surface-alt); font-size:0.78rem; color:var(--ink);";
+        div.textContent = "HR Message: " + entry.message;
+        statusCell.appendChild(div);
+      }
+    });
+  }
+
+  document.addEventListener("click", (e) => {
+    const btn = e.target.closest(".enh-sms-btn");
+    if (btn) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      ensureMessageModal();
+
+      const tId = btn.dataset.smsTracking || "";
+      const app = findApplicantByTracking(tId);
+      const savedMap = loadMessages();
+      let evalData = {};
+      try {
+        const evMap = JSON.parse(localStorage.getItem("bhu_hr_evaluations_v1") || "{}");
+        evalData = evMap[tId] || {};
+      } catch (_) {}
+
+      const phoneVal = cleanPhone(savedMap[tId]?.phone || app?.phone || "");
+      const msgVal =
+        savedMap[tId]?.message ||
+        buildDefaultMessage(app, app?.status, evalData.score, evalData.note);
+
+      document.getElementById("hr-sms-tid").value = tId;
+      document.getElementById("hr-sms-phone").value = phoneVal;
+      document.getElementById("hr-sms-text").value = msgVal;
+      document.getElementById("hr-sms-title").textContent = "Message (" + tId + ")";
+      document.getElementById("hr-sms-saved")?.classList.add("hidden");
+      updateSmsHref();
+
+      const modal = document.getElementById("hr-sms-modal");
+      modal.classList.remove("hidden");
+      modal.style.display = "grid";
+      modal.style.zIndex = "9999";
+      return;
+    }
+
+    if (e.target.closest("#hr-sms-x") || e.target.closest("#hr-sms-close")) {
+      const modal = document.getElementById("hr-sms-modal");
+      if (modal) {
+        modal.classList.add("hidden");
+        modal.style.display = "none";
+      }
+    }
+  }, true);
+
+  document.addEventListener("input", (e) => {
+    if (e.target && (e.target.id === "hr-sms-phone" || e.target.id === "hr-sms-text")) {
+      updateSmsHref();
+    }
+  });
+
+  document.addEventListener("submit", (e) => {
+    if (!e.target || e.target.id !== "hr-sms-form") return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+
+    const tId = document.getElementById("hr-sms-tid")?.value || "";
+    const phone = cleanPhone(document.getElementById("hr-sms-phone")?.value || "");
+    const message = (document.getElementById("hr-sms-text")?.value || "").trim();
+    if (!tId || !message) return;
+
+    const map = loadMessages();
+    map[tId] = {
+      phone,
+      message,
+      sentAt: new Date().toLocaleString()
+    };
+    saveMessages(map);
+    updateSmsHref();
+    document.getElementById("hr-sms-saved")?.classList.remove("hidden");
+    showMessagesInApplicantDashboard();
+  }, true);
+
+  setInterval(() => {
+    addMessageButtonsToAdminRows();
+    showMessagesInApplicantDashboard();
+  }, 600);
+})();
