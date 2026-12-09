@@ -4176,3 +4176,64 @@ function normalizeEthiopiaPhone(rawPhone) {
     return originalFetch(input, init);
   };
 })();
+(function attachExtraNavFeatures() {
+  function syncNavSavedCounter() {
+    const countEl = document.getElementById("nav-saved-count");
+    if (!countEl) return;
+
+    let count = 0;
+    if (typeof state !== "undefined" && Array.isArray(state.savedJobIds)) {
+      count = state.savedJobIds.length;
+    } else {
+      try {
+        const raw = localStorage.getItem("bhu_portal_saved_v4") || localStorage.getItem("bhu_saved_jobs_v1") || "[]";
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) count = parsed.length;
+      } catch (_) {}
+    }
+    countEl.textContent = String(count);
+  }
+
+  document.addEventListener("click", (e) => {
+    const toggleBtn = e.target.closest("#mobile-menu-toggle");
+    const nav = document.getElementById("main-nav");
+    if (toggleBtn && nav) {
+      const isOpen = nav.classList.toggle("is-open");
+      toggleBtn.setAttribute("aria-expanded", String(isOpen));
+      return;
+    }
+
+    if (e.target.closest("#main-nav a.nav-link") && nav) {
+      nav.classList.remove("is-open");
+      toggleBtn?.setAttribute("aria-expanded", "false");
+    }
+
+    if (e.target.closest("#nav-track-btn")) {
+      const existingTrackBtn =
+        document.getElementById("open-track-modal-btn") ||
+        document.querySelector("[data-open-track]");
+      if (existingTrackBtn) {
+        existingTrackBtn.click();
+      } else {
+        const trackModal = document.getElementById("track-modal");
+        if (trackModal) {
+          trackModal.classList.remove("hidden");
+          trackModal.style.display = "grid";
+        }
+      }
+    }
+
+    if (e.target.closest("#nav-saved-btn")) {
+      const savedCheckbox =
+        document.getElementById("saved-only-filter") ||
+        document.querySelector('input[type="checkbox"][id*="saved"]');
+      if (savedCheckbox) {
+        savedCheckbox.checked = !savedCheckbox.checked;
+        savedCheckbox.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+      document.getElementById("vacancies")?.scrollIntoView({ behavior: "smooth" });
+    }
+  });
+
+  setInterval(syncNavSavedCounter, 500);
+})();
