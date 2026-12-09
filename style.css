@@ -1512,3 +1512,8 @@ body {
   font-size: 0.84rem !important;
   line-height: 1.2 !important;
 }
+@media (max-width: 460px) {
+  #login-modal .modal-footer.space-between {
+    flex-wrap: wrap !important;
+  }
+}
