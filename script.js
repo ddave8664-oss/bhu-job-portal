@@ -3740,3 +3740,125 @@ function injectApplicationDeleteButtons() {
     true
   );
 })();
+(function enableDirectPortalMessageAndSmsApi() {
+  const DIRECT_MSG_KEY = "bhu_hr_applicant_messages_v1";
+  const SMS_API_KEY = "bhu_hr_sms_webhook_url_v1";
+
+  function loadMsgMap() {
+    try {
+      return JSON.parse(localStorage.getItem(DIRECT_MSG_KEY) || "{}");
+    } catch (_) {
+      return {};
+    }
+  }
+
+  function saveMsgMap(map) {
+    try {
+      localStorage.setItem(DIRECT_MSG_KEY, JSON.stringify(map));
+    } catch (_) {}
+  }
+
+  function addDirectInboxToApplicantDashboard() {
+    const userDash = document.getElementById("user-dashboard");
+    if (!userDash || userDash.classList.contains("hidden")) return;
+
+    const sessionEmail = String(
+      (typeof state !== "undefined" && state.session && state.session.email) || ""
+    )
+      .trim()
+      .toLowerCase();
+    if (!sessionEmail) return;
+
+    const apps =
+      typeof state !== "undefined" && Array.isArray(state.applications)
+        ? state.applications
+        : [];
+    const myTrackingIds = new Set(
+      apps
+        .filter((a) => String(a.email || "").trim().toLowerCase() === sessionEmail)
+        .map((a) => String(a.trackingId || "").trim())
+    );
+
+    const msgMap = loadMsgMap();
+    const myMessages = Object.entries(msgMap)
+      .filter(([tid]) => myTrackingIds.has(String(tid).trim()))
+      .map(([tid, item]) => ({ trackingId: tid, ...(item || {}) }));
+
+    let box = document.getElementById("bhu-applicant-direct-inbox");
+    if (!box) {
+      box = document.createElement("div");
+      box.id = "bhu-applicant-direct-inbox";
+      box.style.cssText =
+        "margin: 1rem 0 1.25rem; padding: 1rem 1.2rem; border-radius: 10px; " +
+        "background: var(--surface); border: 1px solid var(--border); border-left: 4px solid var(--primary);";
+      const targetContainer = userDash.querySelector(".container") || userDash;
+      const kpiGrid = targetContainer.querySelector(".kpi-grid");
+      if (kpiGrid) {
+        targetContainer.insertBefore(box, kpiGrid);
+      } else {
+        targetContainer.appendChild(box);
+      }
+    }
+
+    if (myMessages.length === 0) {
+      box.innerHTML =
+        "<strong style='display:block; margin-bottom:0.25rem;'>HR Direct Messages</strong>" +
+        "<span style='font-size:0.86rem; color:var(--ink-muted);'>No direct messages from HR yet.</span>";
+      return;
+    }
+
+    box.innerHTML =
+      "<strong style='display:block; margin-bottom:0.5rem; color:var(--primary);'>HR Direct Messages (" +
+      myMessages.length +
+      ")</strong>" +
+      myMessages
+        .map(
+          (m) =>
+            "<div style='padding:0.65rem 0.8rem; margin-bottom:0.5rem; border-radius:8px; background:var(--surface-alt); font-size:0.88rem;'>" +
+            "<div><strong>" +
+            String(m.trackingId || "") +
+            "</strong> • <small style='color:var(--ink-muted);'>" +
+            String(m.sentAt || "") +
+            "</small></div>" +
+            "<div style='margin-top:0.25rem;'>" +
+            String(m.message || "") +
+            "</div>" +
+            "</div>"
+        )
+        .join("");
+  }
+
+  document.addEventListener(
+    "submit",
+    async (e) => {
+      if (!e.target || e.target.id !== "hr-sms-form") return;
+      const tId = document.getElementById("hr-sms-tid")?.value || "";
+      const phone = String(document.getElementById("hr-sms-phone")?.value || "").trim();
+      const message = String(document.getElementById("hr-sms-text")?.value || "").trim();
+      if (!tId || !message) return;
+
+      const map = loadMsgMap();
+      map[tId] = {
+        phone,
+        message,
+        sentAt: new Date().toLocaleString()
+      };
+      saveMsgMap(map);
+      addDirectInboxToApplicantDashboard();
+
+      const webhookUrl = localStorage.getItem(SMS_API_KEY) || "";
+      if (webhookUrl) {
+        try {
+          await fetch(webhookUrl, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ trackingId: tId, phone, message })
+          });
+        } catch (_) {}
+      }
+    },
+    true
+  );
+
+  setInterval(addDirectInboxToApplicantDashboard, 700);
+})();
